@@ -1,0 +1,337 @@
+# The addresses and fields the mod uses (tools/gen_offsets.py reads this)
+
+### Fields of `actor`
+- `actor+4` (kOwnHandle): the actor's own handle. On every actor in the active list the u32 at +4 decodes back to the actor (`trap_obj_hide`, `exe+0x42B640`, decodes its argument, then +4, then +0 = the class). Bench with `tools/test_census.py` (tool removed in cb930d9) (`KH2COOP_CENSUS=1 KH2COOP_TRAP_LOG=1`, src/dll/world_census.cpp).
+- `actor+8` (u32) (kActorHandle): actor handle; GetCharId exe+0x3B5B20 resolves it through exe+0x4AD270. 0 on a removed actor (a crash reading 0x4C at exe+0x3B5B2C happened with a stale copy during a room change).
+- `actor+0x124` (u32) (kDrawFlags): what is drawn of the actor. Bit 8 = hidden: the class method behind `trap_obj_hide` (1/133, `exe+0x404C60` for the player classes) sets 0x300, the one behind `trap_obj_show` (1/134, `exe+0x404C70`) clears 0x100. On a weapon 0x400 = put away.
+- `actor+0x180` (u32) (kMotionId): motion id. 0 idle, 1 walk, 2 run, 3 jump, 4 fall, 5 land; 151/153/154/161/164/173 are ground and air attack motions; 0xFFFFFFFF on title/loading. The avatar link log reproduced exactly this order for scripted stand, walk, run, jump, attack and combo.
+- `actor+0x18C` (u8) (kCollisionFlags): collision flags; bit 0x40 = skip actor/terrain collision. Setting it on the puppet let it pass through actors.
+- `actor+0x2B8` (u64) (kMotionBank): motion bank, a pointer to the motion file (BAR) the current motion comes from when it is not the actor's own set (Limit, reaction command, Mickey's rescue); 0 for its own set. `+0x180` is then the motion's number in that file. Bushido sets it on Sora for motions 252..257.
+- `actor+0x4DC` (u32) (kTeam): team. 0 untouchable, 1 party, 2 enemies, 3 world helpers (Hollow Bastion turrets F_HB020). Both Soras were 3 during the Cerberus event.
+- `actor+0x5C0` (ptr) (kStatChannels): the actor's stat channels, 12 bytes each (current, max, min); channel 0 = HP. The HP change log (exe+0x3D2EB0) matched the HUD and the status menu.
+- `actor+0x640` (struct) (kEntityTransform): the actor's entity transform (see `entity` below).
+- `actor+0x690` / `+0xA48` / `+0xB98` (f32) (kMovementTerms): movement terms: carried displacement (3 f32, added each frame), acceleration (0x18 bytes), velocity (3 f32). Zeroing them stopped a driven copy from drifting back towards Sora between our writes.
+- `actor+0x7B0` / `actor+0x8F0` (kSpatialGridNode): spatial grid node embedded in the actor and its "next" link, rebuilt every frame by exe+0x189810 (about 60 writes per second, all from there; the values are other actors' +0x7B0).
+- `actor+0x918` (u64) (kObjectRow): pointer to the actor's row in the object table.
+- `actor+0x9B8` (kStateFlags): bit 2 = dead. When it is set, ApplyStatDelta `exe+0x3D2EB0` returns 0 and changes nothing, for gains and hits alike (test at `exe+0x3D2F25`, exit `exe+0x3D2FB6`). A gain on an actor with bit 14 of `+0x6C8` set first calls `exe+0x3C3C30` (companion revive: clears bit 2, motion 54 -> 55, scales the gain). Disassembly plus bench `mickey_coop`.
+- `actor+0x9D8` (kStandsOn): handle of the body the actor stands on (0 on plain ground); the step after a move `exe+0x3B91DD` clears it with `exe+0x409F30` and sets it from the floor it found with `exe+0x409E70`, only while +0x18C bit 6 (passes through everything) is clear. `trap_obj_is_ride` (1/254) reads it.
+- `actor+0x9F0` (ptr) (kSpawnRecord): the actor's 0x40-byte spawn record inside the loaded spawn file: u32 objId @0, u16 serial @0x1E. Four Hollow Bastion Shadows: objId 0x12E (M_EX020), serials 80/79/76/77, records 0x40 apart in file order, matching `hb09.ard` b_00 group 245.
+- `actor+0xA90` (u32 handle) (kNextActor): next actor in the active entity list (head `exe+0x2A171C8`). exe+0x3BF4F0 walks it; our own walk found the enemies (team 2) every 10 frames.
+- `actor+0xBA8` (f32) (kCompanionFollowTimer): companion follow timer; 999 keeps a companion where it stands (a Donald puppet stayed put).
+- `actor+0xD60` / `+0xD68` (u64 each) (kWeaponActors): the actor's weapon actors. A weapon's `+0x124` holds flags (0x400 = put away); handler vtable +0x80 "put away" sets 0x700, +0x88 shows it. downed.cpp hides and shows the Keyblade through these.
+- `actor+0xDA0` (ptr) (kCastRecordPointer) and `exe+0x3C6150`: cast record pointer (0 = none) and the "spell goes out" step. Frame trigger 0x11 of a cast motion (dispatch exe+0x40DD70, `mov rcx,[rdi+0xDA0]` at exe+0x40E1AF) calls exe+0x3C6150(record) when the pointer is non-null; it resolves record +0 / +4 (object handles) and reads +0x6C8 of the second one with no check. Friend crash at exe+0x3C6161 (rdi = the Sora copy); a planted record with dead handles reproduced it on the bench.
+- `actor+0xDF8` (u64) (kCompanionHelperObject): companion helper object (the companion AI links back to its actor); 0 on Sora-class actors. Crash at exe+0x1CD1D0 writing [0+8] when the copy was put in a friend slot.
+
+## G. Address index
+- `exe+0x100810` `kSaveWrite`: F116, L78, L80
+- `exe+0x103E40` `kSavePath`: F116, L76
+- `exe+0x105810` `kInputCollector`: A, F439
+- `exe+0x152430` `kAlloc`: F254, F315, L14, L27, L65, L97
+- `exe+0x152990` `kRequestTransition`: A, F22, F57, F109, F131, F167, F278, L64, L109 (and 1 more)
+- `exe+0x154DB0` `kSoftReset`: F130, L63
+- `exe+0x156770` `kRoomReady`: A
+- `exe+0x156C90` `kFadeIn`: L26
+- `exe+0x164C60` `kCameraSet`: F34, F207
+- `exe+0x1687F0` `kFlagTest`: F92
+- `exe+0x168850` `kHudSet`: F37, L82, see `exe+0xABCFE8`
+- `exe+0x168970` `kHudClear`: L82, see `exe+0xABCFE8`
+- `exe+0x1689A0` `kListGet`: F92, L82
+- `exe+0x168AE0` `kFlagClear`: F92
+- `exe+0x16B5A0` `kFriendCtor`: F92, L82
+- `exe+0x16C2B0` `kHudTeardown`: F92
+- `exe+0x16C3A0` `kHudInit`: F92, L82, L84
+- `exe+0x17E9AC` `kFaceLookupFromFriendWidget`: see the face layout entry in part D
+- `exe+0x181270` `kPlayerGaugeUpdate`: F23, L84
+- `exe+0x181D20` `kFriendSetup`: F92, L82
+- `exe+0x181D41` `kSetupBase`: F92
+- `exe+0x182730` `kGaugeUpdate`: F92, L82, L84, see `exe+0xABCFE8`
+- `exe+0x1A4BB0` `kBindTexture`: F310
+- `exe+0x1A4E30` `kInstanceDone`: F310
+- `exe+0x1A5020` `kReleaseInstance`: F486
+- `exe+0x1B0020` `kFriendAi`: A, F74
+- `exe+0x1B3A30` `kPick`: F74, F182, L52
+- `exe+0x1B53B0` `kThink`: F41, F74, F75, L52
+- `exe+0x1B5E30`: A, F74, see `exe+0x404A40`
+- `exe+0x1B7D90` `kUseItem`: F74, F75, L52
+- `exe+0x1DC340` `kLoaderBusy2`: F130, L17
+- `exe+0x2B35A0` `kMenuInput`: F114, L79
+- `exe+0x2B73F0` `kTheaterCheck`: F114
+- `exe+0x2BD510` `kMakeEffect`: F49, F157
+- `exe+0x2BE8A0` `kStopEffect`: F217, F268, F313, F315, L12, L13, L120
+- `exe+0x2BE8E0` `kFadeEffect`: F217, F314, L13
+- `exe+0x2C28E0` `kFxStep`: F49, F50, L120
+- `exe+0x2C7B70` `kCameraShake`: F526
+- `exe+0x2CB300` `kFindSceneActor`: L74, L90
+- `exe+0x2CC4B0` `kStartCutscene`: F94, F109, L65, L90
+- `exe+0x2CFCD0` `kSkip`: F129, L67
+- `exe+0x2D0BD0` `kActorPositionCmd`: L90
+- `exe+0x2D1310` `kSeqPart`: L72
+- `exe+0x2D2160` `kPlayAnimation`: F95, L90
+- `exe+0x2E4C20` `kOpenPause`: F14, F22, F25, F134, L26, L67
+- `exe+0x2EB790` `kCloseMenu`: F134, L67
+- `exe+0x2FC6D0`: A, see `exe+0x3E60C0`
+- `exe+0x31F1F0` `kFillItems`: F134, L67
+- `exe+0x39CCA0` `kDrop`: L11, L17, L18
+- `exe+0x39D460` `kStartLoads`: F312, L5, L11, L17
+- `exe+0x39DA10` `kReleaseFile`: F312, F315, L17, L63
+- `exe+0x39E340` `kLoadWait`: F312, L17
+- `exe+0x39E690` `kPlaceFile`: F312, L15, L17
+- `exe+0x3A2170` `kRunRoomScripts`: F464
+- `exe+0x3A24C0` `kAreaScriptOp`: F126, F464
+- `exe+0x3A3460` `kEndMission`: L26
+- `exe+0x3A3BD0` `kMickeyAllowed`: F9, F16, F28
+- `exe+0x3A4F90` `kSpawnTask`: L86, see `exe+0x2A10420`
+- `exe+0x3A7120` `kRemovePlayerB`: F133
+- `exe+0x3A7360` `kPlayerProtected`: F284, F478, L24, L25, L34
+- `exe+0x3A73D0` `kPlayerReaction`: F289, F290, L35
+- `exe+0x3A7890` `kSheetRefreshVt`: F308
+- `exe+0x3A89A0` `kPlayerTickBase`: F159, L20, see `exe+0x404A40`
+- `exe+0x3A8EC0` `kActorProtected`: F478, L25
+- `exe+0x3A8F30` `kRemovePlayerA`: F133
+- `exe+0x3A9220` `kSheetRefresh`: F308
+- `exe+0x3A9DD0` `kCastSpell`: F159, F160, L100
+- `exe+0x3A9E20` `kPickPattern`: F121, L74
+- `exe+0x3AA8D0` `kSoraRevive`: A, F27, F33, L26, L83
+- `exe+0x3ABC80` `kSpawnBlocked`: F77, L86
+- `exe+0x3AD9A0` `kMessage`: F134, L67
+- `exe+0x3B22D0` `kCmdExecute`: A, F148, L53
+- `exe+0x3B25C0` `kMenuSlotSet`: F45, F219, L29, L47
+- `exe+0x3B3200` `kNewActor`: A, F310
+- `exe+0x3B41E0` `kFindBySerial`: F77, L86, L89
+- `exe+0x3B4460` `kBrain`: A, F212, F263, F269, L45
+- `exe+0x3B4700` `kShutdownStart`: F81, L14, L15, L103, L108, L119
+- `exe+0x3B4DA0` `kSetAction`: F247, L26, L27, L48, L53, L83
+- `exe+0x3B5650` `kCollision`: L30
+- `exe+0x3B57B0` `kFaceLookup`: L82, see the face layout entry in part D
+- `exe+0x3B5B20` `kCharType`: F42, F67, L5, L32, L46, L58, see `actor+8`
+- `exe+0x3B5FA0` `kReactionEvent`: F202, F219, L30, L53
+- `exe+0x3B6100` `kSetPos`: F97, L48
+- `exe+0x3B6420` `kSetDir`: L35, L48
+- `exe+0x3B64D0` `kPlace`: F298
+- `exe+0x3B6670` `kEffectStart`: A, F49, F157, L37, see `exe+0x3EFA60`, see `exe+0x42D540`
+- `exe+0x3B66C0` `kEffectStartAt`: L116
+- `exe+0x3B68B0` `kCmdEntry`: L29, L30, L53
+- `exe+0x3B6A10` `kCmdUsable`: L30, L47
+- `exe+0x3B9AC0` `kMoveToSpace`: L48
+- `exe+0x3BA720` `kActorMayTrigger` / `kIsActorValid` / `kLive`: A, F197, L19, L32, L41, L46, L74
+- `exe+0x3BDA50` `kTargetInit`: L29
+- `exe+0x3BE2B0` `kSetTarget`: A, L36, L93
+- `exe+0x3BEE60` `kTargetSet`: L29, L52, L93, see `exe+0x3B22D0`
+- `exe+0x3BFB70` `kStopAction`: F99, F247, L48, L53, see `exe+0x3BA720`
+- `exe+0x3BFD30` `kPerEntityUpdate`: A, F59, F81, F110, L103, L119
+- `exe+0x3C0C30`: A, L22
+- `exe+0x3C12F0`: F483, F497, L126
+- `exe+0x3C2650` `kSetElementRate`: F275, L118
+- `exe+0x3C26C0` `kSheetSetForm`: F308
+- `exe+0x3C2FC0` `kBuildMember`: A, F12, F43, L46
+- `exe+0x3C3270` `kGetFriend`: L5, L46, see `exe+0x2A239B0` (friend slots), `exe+0x3C3270` GetFriend(i)
+- `exe+0x3C3C30` `kRevive`: F39, see `actor+0x9B8` (bit 2 = dead: the HP change does nothing)
+- `exe+0x3C5170` `kCast`: F159, F160, L100
+- `exe+0x3C6150` `kSpellTrigger`: F70, F160, see `actor+0xDA0` / `exe+0x3C6150`
+- `exe+0x3C63E0` `kFileMotion`: F154, F155, L41, L50, L98
+- `exe+0x3C6CC0` `kCapture`: F154, F257, L26, L41, L48, L98
+- `exe+0x3C7C50` `kFindMotion`: A, F242, L51, L87, L98
+- `exe+0x3C8440` `kMotionSync`: F315, L5, L14
+- `exe+0x3C86A0` `kSetMotion`: A, F242, F315, L5, L14, L41, L50, L51, L100
+- `exe+0x3C88C0` `kMotionChainSet`: F161, L98, see `exe+0x3C86A0` / `exe+0x3C88C0`
+- `exe+0x3C94C0` `kShapesMeet`: L30, L33
+- `exe+0x3C9C00` `kShapeOf`: L30
+- `exe+0x3CAE60` `kActStart`: F199
+- `exe+0x3CD820` `kShadowStep`: F310, L116
+- `exe+0x3CD8A0` `kSetter`: F121, L72, L74, L116
+- `exe+0x3CE980` `kReactionClass`: L34, L35
+- `exe+0x3CEA00` `kHitPush`: F289, L35
+- `exe+0x3CEAB0` `kHitSpeed`: F289, L35
+- `exe+0x3CF830` `kAttackNew`: F156, L97, L101, see `exe+0x3D2060(attack, actor)` (decides whether an attack can hit…
+- `exe+0x3D1B40` `kHitFlash`: F523, L40
+- `exe+0x3D2060` `kCanHit`: A, F276, L33, L101
+- `exe+0x3D25D0` `kMotionAttack`: F156
+- `exe+0x3D2C50` `kStatDelta2`: F93, L59
+- `exe+0x3D2EB0` `kApplyStatDelta`: F6, F39, F40, F66, F73, F93, F279, F282 (and 6 more)
+- `exe+0x3D3570` `kProtectedFlags`: F284, F478, L25, L34
+- `exe+0x3D3BA0` `kApplyHit`: F283, F290, L3, L34
+- `exe+0x3D4880` `kInReaction`: F283, L34
+- `exe+0x3D5C50`: A
+- `exe+0x3D65A0` `kProtectedRest`: F478
+- `exe+0x3D6850` `kSheetRecalc`: L7
+- `exe+0x3D6A90` `kWeaponAppearFx`: F70
+- `exe+0x3D6F80` `kReleaseHook`: L20
+- `exe+0x3D6FC0` `kRunCommand`: F159, L100
+- `exe+0x3D7280` `kHeldStep`: L20
+- `exe+0x3D88E0` `kLimitState`: A, L32
+- `exe+0x3D9BE0` `kKeepFewFlashes`: F523
+- `exe+0x3D9FE0` `kAttach`: F243, L48
+- `exe+0x3DA250` `kDetach`: F243, L48
+- `exe+0x3DB140` `kCommandSet`: F46
+- `exe+0x3DB2F0` `kCameraStart`: F47, L48, L65
+- `exe+0x3DBEA0`: A, F85
+- `exe+0x3DC170` `kPrizeAppear`: A, F85, L118
+- `exe+0x3DC3D0` `kPrizeAppearNum`: L118
+- `exe+0x3DCBB0` `kBarSet`: F93
+- `exe+0x3DCC10` `kBarHit`: F93
+- `exe+0x3DE080` `kSummonEnd`: F42, see `exe+0x404A40`
+- `exe+0x3DE5B6` `kFromSummonLeave`: F42
+- `exe+0x3DF930` `kFactory`: F101, F143, F207, F232, F233, F237, F238, F240 (and 5 more)
+- `exe+0x3DFEB0` `kObjectEntry`: F127, L11, L14, L26, L61
+- `exe+0x3E0160` `kFilesState`: F310, L15, L17
+- `exe+0x3E0660` `kAskFiles`: L11, L16, L17, L26, L58
+- `exe+0x3E0CC0` `kWeaponObject`: F315, L10, L11, L13, L14, L16, L26
+- `exe+0x3E1970` `kMakeThread`: L48, L66, L99, L100
+- `exe+0x3E31C0` `kPlaceOf`: F43, L19, L46
+- `exe+0x3E3F60` `kOneOfFive`: F464
+- `exe+0x3E60C0`: A
+- `exe+0x3E62E0` `kSetModel`: F310
+- `exe+0x3E6310` `kSetTexture`: F310
+- `exe+0x3E63D0` `kSetFill`: F310, L5, L17, L26
+- `exe+0x3EE9B0` `kStatusRemap`: L34
+- `exe+0x3EF750` `kNewWeapon`: F315, L5, L14, L58
+- `exe+0x3EFA60`: A, L13
+- `exe+0x3EFD70` `kWeaponFlash`: A, see `exe+0x3EFA60`
+- `exe+0x3EFB69` `WeaponFlashSite`: A
+- `exe+0x3F29E0` `kMenuBuild`: F45, L32
+- `exe+0x3F4860` `kMissionTask`: F107, L81
+- `exe+0x3F6410` `kStartHitFx`: F523
+- `exe+0x3F6790` `kItemTrigger`: A, F70, F71
+- `exe+0x3F6B30` `kItemsInUse`: F525
+- `exe+0x3F6D00` `kItemApply`: A, F182, L26
+- `exe+0x3F6DF0` `kKeyedBlock`: F478
+- `exe+0x3F6F80` `kRoomLightMake`: A
+- `exe+0x3F76A0` `kRoomLightBack`: A, see `exe+0x3F6F80`
+- `exe+0x3F76E0` `kRoomLightTo`: A, see `exe+0x3F6F80`
+- `exe+0x3FA230` `kCounterSet`: F270, L117
+- `exe+0x3FA310` `kGaugeSet`: F270, L117
+- `exe+0x3FC7A0` `kCtor`: F9, F15, F30, L26
+- `exe+0x3FCBE0` `kChoice`: F14, F22, L26
+- `exe+0x3FCC50` `kWhiteChoice`: F22, F25, L26
+- `exe+0x3FCEC0` `kUpdate`: F14, L26, L46, L67
+- `exe+0x3FD690` `kCmdMenuUpdate`: F45, F176, see `exe+0x2A10620` / `exe+0x3FD690`
+- `exe+0x3FE320` `kGroupTrigger`: F61, F77, F106, L86
+- `exe+0x3FE590` `kSpawnEntry`: A, F211
+- `exe+0x3FE650` `kSpawnEntityAt`: F77, L89
+- `exe+0x3FE6F0` `kGroupSpawnEnemies`: F77, F89, F106, L86
+- `exe+0x3FF000` `kGroupCheck`: F89, F106, L86
+- `exe+0x400440` `kBringBack`: F18, F33, F42, F43, F147, L46, see `exe+0x404A40`, see `exe+0x3C2FC0` / `exe+0x400440`
+- `exe+0x4005E0` `kFormListed`: A, F44
+- `exe+0x400740` `kFormPartyCheck`: F173
+- `exe+0x400990` `kLeave`: F42, F43, F147, L19, L46
+- `exe+0x400A30` `kLeaveBoth`: F20, F42, L26, L46
+- `exe+0x400B92` `kFromDriveLeave`: F42
+- `exe+0x404A40` `kPlayerTick`: A, L20, L109
+- `exe+0x405190` `kFormObject`: F311, L11, L17, L61
+- `exe+0x405440` `kPlayerCommand`: A, F173, L53
+- `exe+0x407B40` `kAttackScan`: F466
+- `exe+0x408080` `kRvaAddCandidate`: F466
+- `exe+0x40CE60` `kFormChange`: F42, F173, F221, F241, L11, L27
+- `exe+0x40D7A0` `kSetLookup`: F520
+- `exe+0x40DD70` `kMotionMoment`: A
+- `exe+0x411300` `kRecordAttacker`: A, F65, F66
+- `exe+0x4158C0` `kSpawn`: F9, F20, F32, L23, L26
+- `exe+0x416030` `kMickeyLastHpLeave`: F35, F47, L26
+- `exe+0x416100` `kMickeyLeave`: F33, F35, F47, L26
+- `exe+0x41B400` `kAiRun`: F82, F107, F139, F140, L81, see `exe+0x42D540`
+- `exe+0x421D60` `kFormRoll`: F173
+- `exe+0x42A980` `kPrizeAppearTr`: L118
+- `exe+0x42AD40` `kPrizeAppearXaldin`: L118
+- `exe+0x42D540`: A, F51, L37
+- `exe+0x42E1E0` `kTrapReraise`: F33, L26, L83
+- `exe+0x42FA20`: A
+- `exe+0x439064` `kNew`: F116
+- `exe+0x4AD240` `kEncodeHandle` / `kHandleOf`: F3, F225, F289, L15, L28, L97, L116, see `exe+0x2A105D0` (player pointer) / `exe+0x3B3E80` GetPlayer()…
+- `exe+0x4AD270` `kDecodeHandle` / `kHandle` / `kHandleToPtr`: F3, F68, F92, F96, F139, F313, L3, L15 (and 7 more)
+- `exe+0x4AF240` `kPoolAlloc`: F48, L54, L55, see `exe+0x2B0EC08`
+- `exe+0x4AF380` `kPoolInit`: A, L55
+- `exe+0x623BC0` `kDriveFade`: F42
+- `exe+0x717008` `kNow`: B, F130, F131, F205, L69
+- `exe+0x717009`: B
+- `exe+0x71700A`: B, L69
+- `exe+0x717018`: B
+- `exe+0x718C60`: B, F34, see `exe+0x2A171C8`
+- `exe+0x718CB0` `kCameraTarget`: F34, F133, F207, F238
+- `exe+0x7435D0` `kOpenMenu`: B, F114, F128, F278, L70
+- `exe+0x7435D4` `kMenuAbove`: F14
+- `exe+0x749804` `kTitleVariant`: F173, L79
+- `exe+0x752658` `kSceneActorClass`: F101, F102, F242
+- `exe+0x753490` `kTrapTables`: F107, F139, L27, L57, L60, L81, L116
+- `exe+0x757250` `kMissionCommands`: L81
+- `exe+0x783CA0` `kGenerator`: F464
+- `exe+0x79CB10` `kContainer`: F116, F119, F210, L78
+- `exe+0x79CF00` `kInputStructPtr`: see `exe+0x105810` / `*(exe+0x79CF00)`
+- `exe+0x9006B0` `kBusy1` / `kMenuBusy`: F114
+- `exe+0x9A8738` `kVarMenuBlocked`: B
+- `exe+0x9A98B0`: B, F60, F119, F191, L69, L107
+- `exe+0x9ACCC0` `kAntiPoints`: F173
+- `exe+0x9ACDD4` `kForm`: F42, F173, F223, L27
+- `exe+0x9AD660` `kAppearances`: F9, F15, F16, F32, L26
+- `exe+0x9BA8D0` `kInField`: B, F53, F54, F130, L64, L67
+- `exe+0x9BA920` `kModelAlloc`: F310, F486, F496, L55
+- `exe+0x9BA928` `kLoadTask`: B, F130, L64
+- `exe+0xABB290` `kFade`: F21, L26
+- `exe+0xABB4B8` `kVarBusyB`: B
+- `exe+0xABB850` `kTimer`: L117
+- `exe+0xABB878` `kPauseBlock`: L26, L67, F437
+- `exe+0xABCD20` `kHudSystem`: F92
+- `exe+0xABCFE8` `kHudParty`: B, F37, F91, L35, L82
+- `exe+0xABD000` `kHudFlags`: F23, L35, L82, see `exe+0xABCFE8`
+- `exe+0xABD258` `kFriendGauge1`: L82, L84
+- `exe+0xAC0F48` `kVarBusyC`: B
+- `exe+0xAC7858` `kInstanceList`: F486
+- `exe+0xAD6A18` `kTable`: F74, F181, see `exe+0x1B5E30`
+- `exe+0xB0D54D` `kTheaterFlag`: B
+- `exe+0xB1D5D8` `kRowsLayout`: F205
+- `exe+0xB1D5E0` `kAction` / `kDataPending`: B
+- `exe+0xB1D5E4` `kCursor` / `kDataSelected` / `kTitleRow`: B
+- `exe+0xB1D5F0` `kRowCount` / `kDataNumRows`: B
+- `exe+0xB60808` `kEffectPool`: L55, see `exe+0x4AF380(pool, buffer, size)`
+- `exe+0xB63608` `kEffects`: F313, L12, L97, L120
+- `exe+0xB63628` `kEffectMode`: F292, L37
+- `exe+0xB64F98` `kSceneFrame`: F129
+- `exe+0xB64F9C` `kSkipRequest`: F129, L70
+- `exe+0xB65210` `kSceneState`: F129, L71
+- `exe+0xB653E0` `kSceneActors`: F97, L90
+- `exe+0xB65578` `kSceneName`: F129, L90
+- `exe+0xBEDF60` `kSavePicked`: F114, L79
+- `exe+0xBEF518` `kMenuSprites`: F134, L67
+- `exe+0xBEF540` `kVarShownList`: B
+- `exe+0x29F33C8` `kResHead`: F130, L18, L63
+- `exe+0x29F33F0` `kHeapNegBottom`: L17
+- `exe+0x2A0D628` `kReaderBusy`: L17
+- `exe+0x2A0F830` `kBudgetUsed`: F234, L108
+- `exe+0x2A0FF68` `kMission`: F9, F28, F173, F270, L26, L81, L117
+- `exe+0x2A10010` `kGroups`: B, F106
+- `exe+0x2A10418` `kGroupCount`: see `exe+0x2A10010` / `exe+0x2A10418`
+- `exe+0x2A10420` `kSpawnActor`: B, F133, F207, F238
+- `exe+0x2A105D0` `kPlayer` / `kPlayerPtr`: B, F17, F32, F36, F74, F80, F133, F207, F221 (and 10 more)
+- `exe+0x2A10620`: B, F45, F133, F207, F238, L36, L53
+- `exe+0x2A11268` `kKeptSora`: F32, L26
+- `exe+0x2A11400` `kWorldModeWord` / `StarWordA`: F478, L26
+- `exe+0x2A11404` `kAntiInBattle` / `kBattle` / `kRcMode`: B, F173, L30, L68
+- `exe+0x2A11478` `kEventObject` / `kEventOn` / `kRvaTalkWindow`: F478
+- `exe+0x2A11498` `kListTable`: F134, L67
+- `exe+0x2A161E8` `kCommandTable`: F466
+- `exe+0x2A171C8` `kListHead` / `kPlayerActor` / `kSoraPtr`: B, F17, F35, F36, F78, F99, F104, F207, F221 +5 (F436)
+- `exe+0x2A171E8` `kFrozenGroups`: B
+- `exe+0x2A23598` `kSoraHp` / `kSoraSlot`: B, F1, F38, F67, F84, F181, L96, L109, see see `actor+0x9B8`: with bit 2 set (dead), writing HP has no effect
+- `exe+0x2A239B0` `kFriend1Actor` / `kFriendSlots`: B, L22, L61
+- `exe+0x2A23A70` `kMagicList`: F160, L99, L100
+- `exe+0x2A23A80` `kSpellSlots`: F160, L100
+- `exe+0x2A24B40` `kAttackList`: L12, L30, L101
+- `exe+0x2A24CC0` `kCurrentLimit` / `kRunningLimit`: B, F147, F156, L46
+- `exe+0x2A24E90` `kBarTarget`: F93
+- `exe+0x2A24EDC` `kSummonState`: F42, see `exe+0x404A40`
+- `exe+0x2A250B0` `kScriptThread`: F140, see see `exe+0x3D2060(attack, actor)`, which decides whether an attack can land...
+- `exe+0x2A252F0` `kPartyTable`: F43, L26
+- `exe+0x2A25300` `kCharObjects`: F206, L21
+- `exe+0x2A25370` `kItemTable`: F72
+- `exe+0x2A25378` `kFiveRooms`: F464
+- `exe+0x2A254D0` `kObjTable`: B, F234, L109
+- `exe+0x2AE5760` `kRollTable`: F15, F173, L22, L26
+- `exe+0x2AE5D68` `kBeltWay`: F524
+- `exe+0x2AE6ED0` `kSettings`: F106
+- `exe+0x2AE76A8` `kRoomLightFirst`: A, see `exe+0x3F6F80`
+- `exe+0x2AE7C40` `kRoomLightsFree`: A, see `exe+0x3F6F80`
+- `exe+0x2AE8050` `kGameOver`: F9, F14, F16, F30, L26
+- `exe+0x2AE9788` `kList`: F43, L19, L46
+- `exe+0x2AE9790` `kListCount`: F43, L19, L46
+- `exe+0x2AE9AC0` `kPlayerCarpet`: F515
+- `exe+0x2B0D720` `kBaseTable` / `kHandleBases`: F3, F49, F66, F96, F243, L55, L67, L97 (and 1 more)
+- `exe+0x2B0EC08` `kEffectPoolPtr`: B, L55

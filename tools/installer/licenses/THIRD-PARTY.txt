@@ -1,0 +1,74 @@
+Files of other projects in this download
+========================================
+
+DBGHELP.dll, the mod loader, is Panacea from OpenKH (https://github.com/OpenKH/OpenKh), Apache License 2.0:
+see OpenKH-LICENSE.txt and OpenKH-NOTICE.txt.
+
+Panacea needs the files in the "dependencies" folder to play sound. They are the unchanged files that OpenKH ships with it.
+
+bass.dll
+  BASS, (c) Un4seen Developments Ltd., https://www.un4seen.com/bass.html
+  Not free software: free of charge for non-commercial use. This mod is free of charge and earns nothing.
+
+bass_vgmstream.dll
+  Contains vgmstream, https://github.com/vgmstream/vgmstream. ISC style license, text 1 below.
+  Copyright (c) 2008-2025 Adam Gashlin, Fastelbja, Ronny Elfert, bnnm, Christopher Snowhill, NicknineTheEagle, bxaimc,
+  Thealexbarney, CyberBotX, EdnessP, et al
+
+avcodec-vgmstream-59.dll, avformat-vgmstream-59.dll, avutil-vgmstream-57.dll, swresample-vgmstream-4.dll
+  FFmpeg, https://ffmpeg.org, built for vgmstream. GNU LGPL 2.1 or later: LGPL-2.1.txt.
+  Source: https://git.ffmpeg.org/ffmpeg.git; how vgmstream builds it: https://github.com/vgmstream/vgmstream/blob/master/doc/BUILD.md
+
+libmpg123-0.dll
+  mpg123, copyright (c) 1995-2020 by Michael Hipp and others, https://www.mpg123.de. GNU LGPL 2.1: LGPL-2.1.txt.
+  Source: https://sourceforge.net/projects/mpg123/files/
+
+libvorbis.dll (with libogg)
+  Copyright (c) 2002-2020 Xiph.org Foundation, https://xiph.org/vorbis. BSD license, text 2 below.
+
+libspeex-1.dll
+  Copyright 2002-2008 Xiph.org Foundation, 2002-2008 Jean-Marc Valin, 2005-2007 Analog Devices Inc., 2005-2008 Commonwealth
+  Scientific and Industrial Research Organisation (CSIRO), 1993, 2002, 2006 David Rowe, 2003 EpicGames, 1992-1994 Jutta Degener,
+  Carsten Bormann, https://www.speex.org. BSD license, text 2 below.
+
+libcelt-0061.dll, libcelt-0110.dll
+  Copyright 2001-2009 Jean-Marc Valin, Timothy B. Terriberry, CSIRO, and other contributors, https://celt-codec.org.
+  BSD license, text 2 below.
+
+libatrac9.dll
+  LibAtrac9 by Alex Barney, https://github.com/Thealexbarney/LibAtrac9
+
+libg719_decode.dll
+  A decoder for ITU-T G.719, as shipped with vgmstream, https://github.com/vgmstream/vgmstream
+
+You may replace any of these files with your own build: they are separate files that Panacea loads by name.
+
+
+1. ISC style license (vgmstream)
+--------------------------------
+Permission to use, copy, modify, and distribute this software for any purpose with or without fee is hereby granted, provided
+that the above copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR
+CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+2. BSD license (Xiph.org: Vorbis, Ogg, Speex, CELT)
+---------------------------------------------------
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following
+conditions are met:
+
+- Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+- Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer
+  in the documentation and/or other materials provided with the distribution.
+- Neither the name of the Xiph.org Foundation nor the names of its contributors may be used to endorse or promote products
+  derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT
+NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL
+THE FOUNDATION OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
