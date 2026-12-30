@@ -4,9 +4,18 @@ Play the story of Kingdom Hearts II Final Mix online with one or two friends.
 
 **Download it here:** https://www.nexusmods.com/kingdomhearts2finalmix/mods/470
 
-This repository only has the source code of the beta (Beta 3). You don't need it to play.
-
 Needs KINGDOM HEARTS HD 1.5+2.5 ReMIX on Steam, on Windows. Epic Games does not work.
+
+## Install with a mod manager
+
+This repository is also the mod itself (Beta 3), so OpenKH Mods Manager can take it straight from here.
+
+1. Set up [OpenKH Mods Manager](https://github.com/OpenKH/OpenKh) for KH2 with Panacea.
+2. Choose Install a new mod, type `TrickerNoxics14/kh2-multimix-beta` and install it. It is about 200 MB.
+3. Put it at the top of the mod list, tick it and press Build.
+4. Start the game and press ONLINE on the title screen.
+
+Did you install the beta from Nexus before? Remove that one first and use only one of them. You can play together with people who have the Nexus download. The KH3 clothes for Sora are only in the Nexus download: without them, a friend who wears them looks like normal Sora on your screen.
 
 ## Building the DLL (Windows)
 
@@ -28,9 +37,10 @@ Only DLLs of the same code can play together. After a change, everyone in the pa
 | `src/dll` | the mod |
 | `tools/gen_*.py` | make the generated headers |
 | `tools/make_*.py` | make the mod's own files and the two downloads. They read your own copy of the game |
+| `mod.yml`, `dll`, `obj`, `remastered`, `voice` | the finished mod, for mod managers |
 | `tools/installer` | the installer's scripts and the licenses of the parts it brings along |
 
-Not in here: anything from the game itself, and the character skins, which belong to their authors.
+The character skins belong to their authors and are not under the license below.
 
 ## License
 
