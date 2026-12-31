@@ -3351,6 +3351,35 @@ void __fastcall OnCommandMenuUpdate(void* menu) {
     ++g_menuSkipCount;
 }
 
+// The end of every player body's update (exe+0x3A92C0) counts down the time of a Drive Form or summon through
+// exe+0x3C0B50(stat sheet, change) and the MP charge through exe+0x3C0DE0(stat sheet, change). A copy has our Sora's sheet,
+// so with two copies our form, our summon and our MP charge ran three times as fast. Only our own body counts.
+constexpr std::uintptr_t kFnChangeTime = 0x3C0B50;
+constexpr std::uint8_t kSigChangeTime[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0xD9};
+constexpr std::uintptr_t kFnChangeMpCharge = 0x3C0DE0;
+constexpr std::uint8_t kSigChangeMpCharge[] = {0xF3, 0x0F, 0x10, 0x81, 0xC0, 0x01, 0x00, 0x00, 0x0F, 0x57, 0xD2};
+using SheetChangeFn = void(__fastcall*)(std::uintptr_t sheet, float change);
+SheetChangeFn g_origChangeTime = nullptr, g_origChangeMpCharge = nullptr;
+bool g_sheetTimeLogged = false;
+
+// True while a copy's update is about to change our own Sora's sheet.
+bool CopyCountsOnOurSheet(std::uintptr_t sheet) {
+    if (!IsCopyUpdateRunning()) return false;
+    const std::uintptr_t own = SoraBodyNow();
+    if (own == 0 || *reinterpret_cast<const std::uintptr_t*>(own + 0x5C0) != sheet) return false;
+    if (!g_sheetTimeLogged) LogLine("puppet: a copy's update no longer counts down our form, summon or MP charge time");
+    g_sheetTimeLogged = true;
+    return true;
+}
+
+void __fastcall OnChangeTime(std::uintptr_t sheet, float change) {
+    if (!CopyCountsOnOurSheet(sheet)) g_origChangeTime(sheet, change);
+}
+
+void __fastcall OnChangeMpCharge(std::uintptr_t sheet, float change) {
+    if (!CopyCountsOnOurSheet(sheet)) g_origChangeMpCharge(sheet, change);
+}
+
 // The same shared command record reaches exe+0x405440 (actor, record {u16 id, u16 type}), where a player actor carries
 // out the picked command: type 0x51/0x2C3 starts a Limit (limit id at *(actor+0xDD0)+0xA, through exe+0x3D8B40); types 4,
 // 5, 0x48, 0x49 and 0x13C have their own paths; anything else goes to exe+0x3A8B10. It runs for Sora and the copy alike,
@@ -3434,6 +3463,56 @@ std::uintptr_t __fastcall OnRunCommand(void* actor, const std::uint16_t* record)
     if (g_copyRunSkipCount++ >= 10) return 0;
     LogLine("command: the Sora copy would run command 0x%X: skipped (the copy never acts on our input)", record[0]);
     return 0;
+}
+
+// Our gauge moves only through what happens to ourselves. By what the gauge shows (stat sheet +0x1AF), a player's landed blow
+// (exe+0x3A8800) adds Drive points, takes time off a form or gives time back to a summon, and being hurt (exe+0x3A85F0) adds
+// Drive points. A friend's copy replays its swings and is hit here with our Sora's sheet, so all of it went to our gauge too.
+// While either function runs for a copy the gauge shows nothing, which leaves out that part alone: the blow still reaches the
+// party's scripts, a Limit and a partner, and the HP change its own function (OnApplyStatDelta, which blocks the copy's).
+// Being hurt also gives MP with the ability for it (sheet +0x22C, its rate): the rate is 0 for a copy's hurt.
+struct GaugeShowsNothing {
+    std::uint8_t* shows = nullptr;
+    std::uint8_t before = 0;
+
+    explicit GaugeShowsNothing(std::uintptr_t player) {
+        const std::uintptr_t own = IsCopyActor(player) ? SoraBodyNow() : 0;
+        const std::uintptr_t sheet = own != 0 ? *reinterpret_cast<const std::uintptr_t*>(own + 0x5C0) : 0;
+        if (sheet == 0 || *reinterpret_cast<const std::uintptr_t*>(player + 0x5C0) != sheet) return;
+        shows = reinterpret_cast<std::uint8_t*>(sheet + 0x1AF);
+        before = *shows;
+        *shows = 0;
+    }
+    ~GaugeShowsNothing() {
+        if (shows && *shows == 0) *shows = before;
+    }
+    GaugeShowsNothing(const GaugeShowsNothing&) = delete;
+    GaugeShowsNothing& operator=(const GaugeShowsNothing&) = delete;
+};
+
+constexpr std::uintptr_t kFnBlowLanded = 0x3A8800;
+constexpr std::uint8_t kSigBlowLanded[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10};
+using BlowLandedFn = void(__fastcall*)(std::uintptr_t player, std::uintptr_t target, std::uintptr_t blow, std::uintptr_t row);
+BlowLandedFn g_origBlowLanded = nullptr;
+constexpr std::uintptr_t kFnPlayerHurt = 0x3A85F0;
+constexpr std::uint8_t kSigPlayerHurt[] = {0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7C, 0x24, 0x20, 0x41, 0x56};
+using PlayerHurtFn = int(__fastcall*)(std::uintptr_t player, int change, std::uint32_t which, std::uint8_t how);
+PlayerHurtFn g_origPlayerHurt = nullptr;
+
+void __fastcall OnBlowLanded(std::uintptr_t player, std::uintptr_t target, std::uintptr_t blow, std::uintptr_t row) {
+    const GaugeShowsNothing forCopy(player);
+    g_origBlowLanded(player, target, blow, row);
+}
+
+int __fastcall OnPlayerHurt(std::uintptr_t player, int change, std::uint32_t which, std::uint8_t how) {
+    const GaugeShowsNothing forCopy(player);
+    if (!forCopy.shows) return g_origPlayerHurt(player, change, which, how);
+    float& mpForHurt = *reinterpret_cast<float*>(forCopy.shows - 0x1AF + 0x22C);
+    const float before = mpForHurt;
+    mpForHurt = 0.0f;
+    const int changed = g_origPlayerHurt(player, change, which, how);  // the HP that really changed: scripts ask for it
+    mpForHurt = before;
+    return changed;
 }
 
 // exe+0x404A40(?, actor) is the player class's per-frame method: it calls exe+0x3A89A0(actor) and then the summon and
@@ -4419,7 +4498,7 @@ void __fastcall OnPerEntityUpdate(void* actor) {
 // hit) then wrote through the null record (host crash at exe+0x3E84B3). So the copy's refreshes do only their
 // recalculation (exe+0x3D6850), and each frame our Sora's link is set back the game's way when it doesn't match
 // our form (anything else that clears it, e.g. the copy built after a Drive, is repaired the same way).
-// KH2COOP_SORA_SHEET_FIX=0 turns both off.
+// KH2COOP_SORA_SHEET_FIX=0 turns both off, and OnChangeTime, OnChangeMpCharge, OnBlowLanded and OnPlayerHurt.
 constexpr std::uintptr_t kFnSheetRefresh = 0x3A9220;    // (actor)
 constexpr std::uint8_t kSigSheetRefresh[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};
 constexpr std::uintptr_t kFnSheetRefreshVt = 0x3A7890;  // (self, actor)
@@ -4694,6 +4773,12 @@ void InstallCommandHooks() {
     }
     Install(kFnCmdMenuUpdate, kSigCmdMenuUpdate, OnCommandMenuUpdate, &g_origCmdMenuUpdate,
             "command menu update (Sora's only)");
+    if (g_sheetFixOn) {
+        Install(kFnChangeTime, kSigChangeTime, OnChangeTime, &g_origChangeTime, "form and summon time (our own body's only)");
+        Install(kFnChangeMpCharge, kSigChangeMpCharge, OnChangeMpCharge, &g_origChangeMpCharge, "MP charge time (our own body's only)");
+        Install(kFnBlowLanded, kSigBlowLanded, OnBlowLanded, &g_origBlowLanded, "blow landed (a copy's leaves our gauge alone)");
+        Install(kFnPlayerHurt, kSigPlayerHurt, OnPlayerHurt, &g_origPlayerHurt, "player hurt (a copy's leaves our gauge alone)");
+    }
     InstallAlways(kFnPlayerCommand, kSigPlayerCommand, OnPlayerCommand, &g_origPlayerCommand,
                   "player command (Sora's only, e.g. Limits)");
     Install(kFnRunCommand, kSigRunCommand, OnRunCommand, &g_origRunCommand,

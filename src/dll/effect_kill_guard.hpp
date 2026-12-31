@@ -15,6 +15,13 @@ constexpr bool IsEndingCall(unsigned table, unsigned index) {
     return table == 0 && (index == 44 || index == 51 || index == 52 || index == 85);
 }
 
+// Script calls that read or write an effect's place, turn, size or colour (table 0). All go straight through its +0x30, which is
+// 0 once the effect is over: a beam still asked where a glow is that had ended (the ship fight's laser, exe+0x1A8E65). When the
+// slot was used again it holds other numbers, so the effect must be in the live chain as well.
+constexpr bool UsesParticles(unsigned table, unsigned index) {
+    return table == 0 && ((index >= 38 && index <= 41) || index == 53 || index == 54 || index == 67);
+}
+
 // Walks the chain: next(inst) gives the following instance (0 ends it). Returns true when `target` is found within
 // `budget` steps; a cycle or a budget run-out ends the walk (false).
 template <typename Next>
@@ -34,6 +41,7 @@ constexpr bool ShouldLogRefusal(unsigned n) { return n >= 1 && (n <= 8 || n % 10
 // The game fills a freed slot with 0xEFACCAFE (flags) / 0xEFACCAFEEFACCAFE (qword). Such a slot is never live.
 constexpr std::uint32_t kFreedFlags = 0xEFACCAFEu;
 constexpr std::uint64_t kFreedQword = 0xEFACCAFEEFACCAFEull;
+constexpr bool HasParticles(std::uint64_t particleSystem /* inst+0x30 */) { return particleSystem != 0 && particleSystem != kFreedQword; }
 constexpr std::uint32_t kEndedBit = 0x10000u;  // +0xC bit 16: the game ended the effect (particles used up / fade done)
 
 // The verdict for one ending call on handle slot data: index = the call's index (44, 51, 52, 85), inChain = the slot is a

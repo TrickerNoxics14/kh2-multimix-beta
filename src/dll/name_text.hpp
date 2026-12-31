@@ -55,4 +55,15 @@ inline bool NameTagShown(bool hasActor, std::uint8_t world, std::uint8_t room, s
     return !copyHidden && hasActor && world == ourWorld && room == ourRoom;
 }
 
+// How much of a tag shows (0 to 1) so far from the camera, in world units. Right in front of it a tag is in the way of
+// the fight and everybody sees who that is: only a hint of it. Far away it fades a little, so that a room full of
+// players stays quiet. The camera is about 420 behind our own Sora.
+constexpr float kTagNear = 350.0f, kTagClear = 1100.0f, kTagFar = 3000.0f, kTagGone = 7000.0f;
+constexpr float kTagNearShown = 0.2f, kTagFarShown = 0.5f;
+constexpr float NameTagPart(float distance) {
+    const auto rise = [](float t) { return t <= 0 ? 0.0f : t >= 1 ? 1.0f : t * t * (3 - 2 * t); };
+    return distance < kTagFar ? kTagNearShown + (1 - kTagNearShown) * rise((distance - kTagNear) / (kTagClear - kTagNear))
+                              : 1 - (1 - kTagFarShown) * rise((distance - kTagFar) / (kTagGone - kTagFar));
+}
+
 }  // namespace kh2coop

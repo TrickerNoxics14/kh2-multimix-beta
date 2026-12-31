@@ -28,7 +28,7 @@ def version(path=VERSION_FILE):
 def description():
     return (f"Online co-op for 2 or 3 players for Kingdom Hearts II Final Mix. Open beta ({version()}). Steam version only. "
             "Keep it at the TOP of the mod list, and press Build after installing or updating. "
-            "Press ONLINE on the title screen to host or join a party. Beta players in it need the same beta version. The beta and the full version play together. Credits: " + "; ".join(CREDITS) + ". "
+            "Press ONLINE on the title screen to host or join a party. Everyone should have the newest beta. The beta and the full version play together. Credits: " + "; ".join(CREDITS) + ". "
             "The skins and Title Screen Skip are used with their authors' permission. Research by co-developer JoaoVitorSCS1999 on Mods Manager and Panacea shaped this package.")
 
 
@@ -43,7 +43,8 @@ You need
 --------
 - KINGDOM HEARTS HD 1.5+2.5 ReMIX on Steam, up to date. The Epic Games Store version does not work.
 - OpenKH Mods Manager (https://github.com/OpenKH/OpenKh), set up for KH2 with Panacea (its own setup installs it).
-- The same beta on every PC that plays the beta: {version}. An older beta cannot join. The full version plays with it.
+- {version} on every PC that plays the beta. A friend with Beta 3 can still play with you, but some of the fixes only work on
+  a PC that has the update. Older betas cannot join. The full version plays with it.
 
 Install
 -------
@@ -71,7 +72,8 @@ You need
 --------
 - Windows, and KINGDOM HEARTS HD 1.5+2.5 ReMIX on Steam, up to date. The Epic Games Store version, Steam Deck and Linux are
   not supported.
-- The same beta on every PC that plays the beta: {version}. An older beta cannot join. The full version plays with it.
+- {version} on every PC that plays the beta. A friend with Beta 3 can still play with you, but some of the fixes only work on
+  a PC that has the update. Older betas cannot join. The full version plays with it.
 - About 3 GB of free space.
 
 Install
@@ -90,7 +92,17 @@ Remove: double-click Uninstall.cmd. The game is put back as it was. Your co-op s
 
 """
 
-COMMON = """Play
+COMMON = """New in Beta 3.1
+---------------
+- Data Marluxia: friends can move again and see their HP, command menu and party.
+- The ship fight before the last Xemnas: the game no longer closes when two players fire the Megalaser at the same time.
+  One player fires at a time.
+- Data Xemnas: two faults around the moment he grabs a player, which could close the Host's game.
+- Lingering Will: his arrows stay on the player he aims at, and friends no longer get a second, hidden arrow.
+- Drive Forms, summons and MP recharge take as long as when you play alone, and your friends no longer fill your Drive gauge.
+- Moving effects of bosses no longer stay where they started on a friend's screen.
+
+Play
 ----
 On the title screen press ONLINE (top left; Y on a controller, O on the keyboard).
 - Host: Host a Party, pick 2 or 3 players and Private or Public, then Start the Party. Invite a friend from the list, or tell
@@ -169,7 +181,7 @@ access, and make sure the disk is not full.
 Report a bug
 ------------
 Write it on the page where you downloaded this mod. Say what you were doing, when, how many players there were, who hosted
-and which version you have ({version}; CO-OP CONFIG on the title screen shows it). Add the newest logs, from every player if you can.
+and which version you have ({version}; the title screen's CO-OP CONFIG shows it). Add the newest logs, best from every player.
 {logs}
 A log holds game events: rooms, fights, menus, errors. It holds no names, no Steam IDs (only the last 4 digits, to tell players
 apart), no public addresses and no Windows user name.

@@ -75,6 +75,13 @@ std::uint32_t ObjectOf(Addr actor) {
     return row ? Get<std::uint32_t>(row) : 0;
 }
 
+// 0 while another actor heads the game's list: with no Sora in the room (after a Game Over, before a fight picked from a menu)
+// that is a small placeholder, and its memory ends before the place of a Sora's Keyblades.
+Addr OwnSora() {
+    const Addr first = Get<Addr>(GameBase() + static_cast<Addr>(::kh2coop::offsets::kListHead));
+    return first && ProxyIsFieldPlayer(first) ? first : 0;
+}
+
 // A Limit's figure is a plain actor: no Keyblades, and its memory ends before their place.
 int PartsOf(int who) { return who >= body_fx::kFirstFigure ? 1 : body_fx::kParts; }
 
@@ -308,7 +315,7 @@ void BodyFxFrame(bool roomTransition) {
     }
     const std::uint64_t now = GetTickCount64();
     __try {
-        SendOurs(0, Get<Addr>(GameBase() + static_cast<Addr>(::kh2coop::offsets::kListHead)), now);
+        SendOurs(0, OwnSora(), now);
         for (unsigned p = 0; p < kPartyPlayerCount; ++p)
             if (p != NetLinkPlayerId()) Follow(kWhose[p], SummonSyncCopyOfPlayer(p), g_friend[p], now);
     } __except (EXCEPTION_EXECUTE_HANDLER) {

@@ -626,6 +626,26 @@ void RikuHoldDebug(int what) {
     if (what == 1 && boss) reinterpret_cast<void(__fastcall*)(Addr, const char*)>(GameBase() + kFnStartNow)(boss + kScript, "atk_dark");
     if (what == 3 && boss) reinterpret_cast<void(__fastcall*)(Addr, const char*)>(GameBase() + kFnStartNow)(boss + kScript, "atk_crowd_laser");
     if (what == 4 && boss) reinterpret_cast<void(__fastcall*)(Addr, const char*)>(GameBase() + kFnStartNow)(boss + kScript, "atk_air_fight");
+    if (what == 5) KnockDownFallNow();
+    if (what == 6 && g_host) {  // the Lingering Will fights with cannon and bow: his script picks one of four ways by chance
+        Addr will = OurSora();
+        while (will && std::strcmp(NameOf(will), "B_EX420") != 0) will = ToObject(Get<std::uint32_t>(will + kNext));
+        const Addr thread = will ? Get<Addr>(will + 0x5B0) : 0;  // its memory: dodge_share.cpp
+        std::uint32_t* const memory = thread ? Get<std::uint32_t*>(thread + 0x20) : nullptr;
+        const std::uint32_t words = memory ? Get<std::uint32_t>(Get<Addr>(thread) + 0x10) * 2 / 4 : 0;
+        const std::uint32_t self = will ? ToHandle(will) : 0;
+        for (std::uint32_t i = 0; i + 42 < words; ++i) {  // his own block: +4 himself, +160 / +164 / +168 three different ways
+            std::uint32_t* const ways = memory + i + 40;
+            if (memory[i + 1] != self || ways[0] > 3 || ways[1] > 3 || ways[2] > 3 || ways[0] == ways[1] || ways[1] == ways[2] ||
+                ways[0] == ways[2])
+                continue;
+            LogLine("test: the Lingering Will's ways to fight %u %u %u, now the bow first (word %u)", ways[0], ways[1], ways[2], i);
+            for (int k = 1; k < 3; ++k)
+                if (ways[k] == 1) ways[k] = ways[0];
+            ways[0] = 1;
+            break;
+        }
+    }
     if (what == 2 && riku)  // through the game's own (hooked) damage function, like a hit
         reinterpret_cast<int(__fastcall*)(Addr, int, int, int)>(GameBase() + offsets::kApplyStatDelta)(riku, -1000, 0, 0);
     if (what >= 652 && what <= 654 && boss) RikuHoldOnCommand(boss, OurSora(), static_cast<std::uint32_t>(what));

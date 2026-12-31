@@ -95,9 +95,9 @@ InstallCheckResult InstallCheckFolder(const char* assetRoot) {
     if (!assetRoot || !assetRoot[0]) return r;
     const std::string root(assetRoot);
     std::string text;
+    r.package = InstallReadPackage(assetRoot);  // the marker is not in the list: the id below never sees it. The public repo's install has only the marker
     if (!ReadWhole(root + "\\" + kInstallFileList, text)) return r;
     r.haveList = true;
-    r.package = InstallReadPackage(assetRoot);  // the marker is not in the list: the id below never sees it
     std::uint32_t h = 2166136261u;
     for (unsigned char c : text) h = (h ^ c) * 16777619u;
     r.dataId = h ? h : 1;

@@ -31,6 +31,7 @@
 #include "downed.hpp"
 #include "summon_gauge.hpp"
 #include "press_flash.hpp"
+#include "name_tag_bars.hpp"
 #include "watch_bar.hpp"
 #include "offsets.hpp"
 
@@ -799,6 +800,7 @@ void __fastcall OnHudTeardown() {
     const int count = g_hudDropCount;
     if (count <= 20) LogLine("hud: the game takes its HUD down (%d)", count);
     WatchBarHudGone();
+    NameTagBarsHudGone();
     PressFlashHudGone();
     g_origHudTeardown();
 }
@@ -837,6 +839,7 @@ void __fastcall OnHudInit() {
     for (unsigned k = 0; k < PartyPlayersExtraCount() && static_cast<int>(k) + 1 < kExtraCount; ++k)
         BuildExtra(static_cast<int>(k) + 1);
     WatchBarHudBuilt();
+    NameTagBarsHudBuilt();
     PressFlashHudBuilt();
 }
 
@@ -1140,6 +1143,24 @@ void LogRingLayout() {
         party[2] ? "shown" : "empty", (sig & 4) ? "slid down" : "in its slot", extras);
 }
 
+// See hud_ring::CentreIntoPlace. Only animations that neither turn nor grow: their centre does nothing else.
+void SteadyWarning(addr ring) {
+    constexpr int kWarning = 0x43;
+    constexpr size_t kAnims = 0xD8, kGroups = 0xE0, kAnimBytes = 0x90, kPlace = 0x10, kTurns = 0x30, kGrows = 0x48;
+    const addr player = ring + kGaugeBaseAnimOff, anims = At<addr>(player + kAnims), groups = At<addr>(player + kGroups);
+    if (!anims || !groups) return;
+    const addr group = groups + kWarning * kAnimGroupBytes;
+    const int first = At<std::uint16_t>(group), count = At<std::uint16_t>(group + 2);
+    if (count > 16) return;
+    for (int i = first; i < first + count; ++i) {
+        const addr a = anims + i * kAnimBytes;
+        bool plain = true;
+        for (int k = 0; k < 6; ++k) plain = plain && At<float>(a + kTurns + 4 * k) == 0.0f && At<float>(a + kGrows + 4 * k) == 1.0f;
+        auto& place = At<hud_ring::Place>(a + kPlace);
+        if (plain && hud_ring::CentreIntoPlace(place) && i == first + count - 1) LogLine("hud: the low-HP ring's place is made safe for smaller rings");
+    }
+}
+
 int RingPercentWanted() {
     // The players in the party now, not its size (a party of five with two players keeps the game's ring size).
     unsigned players = NetLinkPlayerCount();
@@ -1161,6 +1182,7 @@ void SizeRingsFrame() {
             g_ringsScaled = false;
             return;
         }
+        if (const addr ring = At<addr>(GameBase() + kFriendGaugeZero)) SteadyWarning(ring);
         const int want = RingPercentWanted();
         if (want >= 100 && !g_ringsScaled) {
             // the game's size: its own rings are its; ours still follow what is shown below them

@@ -135,6 +135,7 @@ PlainCall gOriginalLimitFiles = nullptr;
 // Test aid (needs KH2COOP_DEBUG=1): pretend our Limit is running, with party slot 0 as its only partner, until the
 // frame counter reaches this value.
 std::uint64_t gFakeUntil = 0;
+bool gFakeAlone = false;  // limitsync 1000+N: a Limit without a partner, as in Limit Form: every ally leaves
 // Test aid (limitsync -N): after that, no Limit for kFakeGapFrames frames, then a Limit again until gFakeResumeUntil.
 constexpr std::uint64_t kFakeGapFrames = 7;  // longer than the 6 frames between packets: the "stopped" packet goes out
 std::uint64_t gFakeGapEnd = 0, gFakeResumeUntil = 0;
@@ -338,7 +339,7 @@ void EmitPacket(bool active) {
         // The game's Limit start already sent the other members away, so any member that still stays is a partner.
         // A faked Limit reports slot 0 only, like a Limit with a single partner.
         const bool faked = FakeLimitOn() && !OwnLimitPlaying();
-        const int slots = faked ? 1 : 2;
+        const int slots = !faked ? 2 : gFakeAlone ? 0 : 1;
         for (int slot = 0; slot < slots; ++slot) {
             const std::uintptr_t actor = ReadAllySlot(slot);
             if (ActorStays(actor)) out.keep[slot] = ReadObjectId(actor);
@@ -1287,11 +1288,13 @@ void LimitShareDebugPage(int arg) {
 void LimitShareDebugAnnounce(int seconds) {
     if (!gEnabled) return;
     // -N: a Limit for N s, none for kFakeGapFrames frames (its "stopped" packet goes out), then a Limit for N s again
+    gFakeAlone = seconds > 1000;
+    if (gFakeAlone) seconds -= 1000;
     const std::uint64_t secs = static_cast<std::uint64_t>(seconds > 0 ? seconds : -seconds);
     gFakeUntil = gTicks + secs * 60;
     gFakeGapEnd = seconds < 0 ? gFakeUntil + kFakeGapFrames : 0;
     gFakeResumeUntil = seconds < 0 ? gFakeGapEnd + secs * 60 : 0;
-    LogLine("limit sync: debug: announcing a Limit (partner: party slot 0) for %d s%s", static_cast<int>(secs),
+    LogLine("limit sync: debug: announcing a Limit (partner: %s) for %d s%s", gFakeAlone ? "none" : "party slot 0", static_cast<int>(secs),
         seconds < 0 ? ", then none for a few frames and again" : "");
 }
 

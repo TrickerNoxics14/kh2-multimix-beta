@@ -232,9 +232,12 @@ inline bool CleanStep(std::uint32_t& bits, float limit) {
 }
 
 // The four floats of a state entry.
-inline bool CleanVector(void* floats) {
+// place: a position, turn or size, whose fourth number the game never uses. A script leaves in it whatever its memory held before
+// (1.09e+06 in the ship fight): refusing the whole vector for that left a friend's effects where they started.
+inline bool CleanVector(void* floats, bool place = false) {
     std::uint32_t bits[4];
     std::memcpy(bits, floats, sizeof(bits));
+    if (place && !CleanFloat(bits[3], packet_checks::kMaxCoord)) bits[3] = 0x3F800000;
     for (std::uint32_t& b : bits)
         if (!CleanFloat(b, packet_checks::kMaxCoord)) return false;
     std::memcpy(floats, bits, sizeof(bits));

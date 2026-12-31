@@ -8,373 +8,374 @@ namespace kh2coop::freed_actor {
 struct CallKind {
     std::uint16_t index;
     std::uint8_t kind;  // 0 no actor, 1 actor + no result, 2 actor + scalar result, 3 actor + vector result
+    std::uint8_t notActors;  // bit i: argument i (0..3) is never an actor
 };
 
 // Every row of table 1 in trap_names.inc, in index order (363 rows).
 constexpr CallKind kTable1Kinds[] = {
-    {0, 0},  // trap_sysobj_appear
-    {1, 1},  // trap_obj_set_rot
-    {2, 2},  // trap_sysobj_moveto
-    {3, 0},  // trap_sysobj_player
-    {4, 1},  // trap_obj_wish_dir
-    {5, 1},  // trap_act_table_init
-    {6, 1},  // trap_act_table_add
-    {7, 1},  // trap_obj_set_act_table
-    {8, 1},  // trap_obj_act_start
-    {9, 1},  // trap_obj_act_push
-    {10, 2},  // trap_obj_is_act_exec
-    {11, 1},  // trap_sysobj_motion_start
-    {12, 1},  // trap_sysobj_motion_change
-    {13, 1},  // trap_sysobj_motion_push
-    {14, 2},  // trap_sysobj_motion_is_end
-    {15, 2},  // trap_sysobj_motion_id
-    {17, 1},  // trap_obj_leave_force
-    {18, 1},  // trap_obj_attach
-    {19, 1},  // trap_sysobj_fadeout
-    {20, 1},  // trap_sysobj_fadein
-    {21, 2},  // trap_obj_effect_start
-    {22, 2},  // trap_obj_effect_start_pos
-    {23, 0},  // trap_area_world
-    {24, 0},  // trap_area_area
-    {25, 0},  // trap_area_map_set
-    {26, 0},  // trap_area_battle_set
-    {27, 0},  // trap_area_event_set
-    {28, 1},  // trap_obj_leave
-    {29, 2},  // trap_obj_motion_capture
-    {30, 0},  // trap_area_jump
-    {31, 0},  // trap_area_setjump
-    {32, 0},  // trap_message_open
-    {33, 1},  // trap_message_close
-    {34, 0},  // trap_event_is_exec
-    {35, 0},  // trap_area_init
-    {36, 0},  // trap_bg_hide
-    {37, 0},  // trap_bg_show
-    {38, 1},  // trap_obj_set_team
-    {39, 2},  // trap_obj_unit_arg
-    {40, 2},  // trap_obj_is_pirate_shade
-    {41, 1},  // trap_signal_call
-    {42, 0},  // func_obj_control_off
-    {43, 1},  // func_obj_control_on
-    {44, 0},  // func_history_clear_enemy
-    {45, 1},  // func_area_activate_unit
-    {46, 0},  // func_bg_barrier_on
-    {47, 0},  // func_bg_barrier_off
-    {48, 2},  // method_message_is_end
-    {49, 1},  // method_obj_enable_reaction_command
-    {50, 1},  // method_obj_disable_reaction_command
-    {51, 1},  // method_obj_reset_reaction_command
-    {52, 1},  // method_obj_enable_collision
-    {53, 1},  // method_obj_disable_collision
-    {54, 1},  // method_obj_reset_collision
-    {55, 1},  // method_obj_jump
-    {56, 2},  // method_obj_is_culling
-    {57, 2},  // trap_obj_is_jump
-    {58, 1},  // trap_obj_fly
-    {59, 2},  // trap_obj_is_fly
-    {60, 2},  // trap_obj_is_air
-    {61, 1},  // trap_sysobj_motion_frame_start
-    {62, 3},  // trap_obj_get_moved
-    {63, 2},  // trap_obj_is_motion_in_loop
-    {64, 3},  // trap_obj_get_wish_movement
-    {65, 1},  // trap_obj_exec_fall
-    {66, 1},  // trap_obj_exec_land
-    {67, 2},  // trap_obj_motion_get_length
-    {68, 2},  // trap_obj_motion_get_loop_top
-    {69, 2},  // trap_obj_motion_get_time
-    {70, 1},  // trap_obj_set_flag
-    {71, 1},  // trap_obj_reset_flag
-    {72, 2},  // trap_obj_check_flag
-    {73, 1},  // trap_obj_hover
-    {74, 1},  // trap_obj_idle
-    {75, 1},  // trap_obj_motion_hook
-    {76, 1},  // trap_obj_motion_unhook
-    {77, 2},  // trap_obj_motion_is_hook
-    {78, 2},  // trap_obj_motion_is_no_control
-    {79, 1},  // trap_obj_set_dir
-    {80, 2},  // trap_obj_turn_dir
-    {81, 1},  // trap_obj_act_wedge
-    {82, 2},  // trap_obj_thread_start
-    {83, 3},  // trap_obj_apply_bone_matrix
-    {84, 2},  // trap_obj_sheet
-    {85, 1},  // trap_obj_texanm_start
-    {86, 1},  // trap_obj_texanm_stop
-    {87, 2},  // trap_obj_effect_start_bind
-    {88, 3},  // trap_obj_target_pos
-    {89, 1},  // trap_obj_move_request
-    {90, 1},  // trap_obj_act_shout
-    {91, 1},  // trap_obj_star
-    {92, 1},  // trap_obj_scatter_prize
-    {93, 0},  // trap_sysobj_party
-    {94, 2},  // trap_sysobj_is_exist
-    {95, 1},  // trap_obj_fly_to_jump
-    {96, 2},  // trap_obj_get_action
-    {97, 2},  // trap_obj_spec
-    {98, 3},  // trap_obj_step_pos
-    {99, 2},  // trap_obj_float_height
-    {100, 0},  // trap_obj_jump_height_to_uptime
-    {101, 2},  // trap_obj_motion_is_capture
-    {102, 1},  // trap_obj_detach
-    {103, 0},  // trap_obj_set_detach_callback
-    {104, 1},  // trap_obj_shadow_move_start
-    {105, 1},  // trap_obj_shadow_move_end
-    {106, 1},  // trap_signal_reserve_hp
-    {107, 1},  // trap_obj_motion_speed
-    {108, 1},  // trap_obj_show_part
-    {109, 1},  // trap_obj_hide_part
-    {110, 2},  // trap_obj_get_appear_way
-    {111, 1},  // trap_obj_set_movement
-    {112, 1},  // trap_obj_hook
-    {113, 3},  // trap_player_get_movement
-    {114, 1},  // trap_obj_search_by_entry
-    {115, 1},  // trap_obj_set_jump_motion
-    {117, 0},  // trap_command_cage_on
-    {118, 0},  // trap_command_cage_off
-    {119, 2},  // trap_obj_check_step
-    {120, 3},  // trap_target_pos
-    {121, 1},  // trap_target_search
-    {122, 0},  // trap_obj_dump
-    {123, 1},  // trap_obj_tex_fade_set
-    {124, 2},  // trap_obj_is_entry_fly
-    {125, 1},  // trap_obj_tex_fade_start
-    {126, 1},  // trap_obj_motion_sync
-    {127, 1},  // trap_obj_act_clear
-    {128, 1},  // trap_obj_sysjump
-    {129, 1},  // trap_obj_blow
-    {130, 2},  // trap_obj_cmp
-    {131, 2},  // trap_target_dup
-    {132, 1},  // trap_target_free
-    {133, 1},  // trap_obj_hide
-    {134, 1},  // trap_obj_show
-    {135, 2},  // trap_bg_cross_pos
-    {136, 0},  // trap_bg_is_floor
-    {137, 0},  // trap_bg_get_normal
-    {138, 2},  // trap_pax_start
-    {139, 2},  // trap_pax_start_bind
-    {140, 2},  // trap_target_is_exist
-    {141, 2},  // trap_bg_ground_pos
-    {142, 1},  // trap_signal_reserve_min_hp
-    {143, 1},  // trap_obj_search_by_serial
-    {144, 2},  // trap_obj_serial
-    {145, 2},  // trap_obj_touch_zone
-    {146, 1},  // trap_obj_hitback
-    {147, 3},  // trap_obj_pos
-    {148, 1},  // trap_obj_set_pos
-    {149, 2},  // trap_obj_effect_start_bind_other
-    {150, 2},  // trap_obj_motion_check_range
-    {151, 2},  // trap_obj_motion_check_trigger
-    {152, 0},  // trap_status_is_mission
-    {153, 1},  // trap_obj_reset_pos
-    {154, 0},  // trap_status_secure_mode_start
-    {155, 2},  // trap_obj_add_hp
-    {156, 1},  // trap_obj_hop
-    {157, 1},  // trap_obj_camera_start
-    {158, 1},  // trap_bg_set_belt_conveyor
-    {159, 0},  // trap_bg_set_uvscroll_speed
-    {160, 1},  // trap_target_set_obj
-    {161, 2},  // trap_obj_is_attach
-    {162, 1},  // trap_target_set_before_player
-    {163, 0},  // trap_target_set_after_player
-    {164, 1},  // trap_obj_camera_start_global
-    {165, 1},  // trap_command_override
-    {166, 2},  // trap_target_attack
-    {167, 1},  // trap_obj_act_start_pri
-    {168, 1},  // trap_obj_flyjump
-    {169, 1},  // trap_obj_effect_unbind
-    {170, 2},  // trap_obj_unit_group
-    {171, 0},  // trap_status_no_leave
-    {172, 2},  // trap_obj_can_look
-    {173, 2},  // trap_obj_can_look_pos
-    {174, 1},  // trap_obj_look_start
-    {175, 1},  // trap_obj_look_start_pos
-    {176, 1},  // trap_obj_look_end
-    {177, 2},  // trap_obj_set_path
-    {178, 3},  // trap_obj_get_path_movement
-    {179, 1},  // trap_obj_set_fall_motion
-    {180, 1},  // trap_obj_set_land_motion
-    {181, 2},  // trap_light_create
-    {182, 1},  // trap_light_set_flag
-    {183, 1},  // trap_light_set_color
-    {184, 1},  // trap_light_fadeout
-    {185, 1},  // trap_obj_set_parts_color
-    {186, 1},  // trap_obj_reset_parts_color
-    {187, 0},  // trap_status_prize_drain_start
-    {188, 0},  // trap_status_prize_drain_end
-    {189, 1},  // trap_obj_history_mark
-    {190, 2},  // trap_obj_is_history_mark
-    {191, 2},  // trap_obj_lockon_target
-    {192, 2},  // trap_obj_is_motion_cancel
-    {193, 0},  // trap_camera_warp
-    {194, 1},  // trap_obj_set_stealth
-    {195, 1},  // trap_obj_reset_stealth
-    {196, 0},  // trap_area_entrance
-    {197, 0},  // trap_area_cost_rest
-    {198, 1},  // trap_obj_set_player_random_pos
-    {199, 1},  // trap_obj_set_random_pos
-    {200, 1},  // trap_obj_set_bg_collision_type
-    {201, 3},  // trap_obj_dir
-    {202, 0},  // trap_unit_disable
-    {203, 0},  // trap_unit_enable
-    {204, 0},  // trap_status_force_leave_start
-    {205, 0},  // trap_status_force_leave_end
-    {206, 0},  // trap_status_is_force_leave
-    {207, 1},  // trap_camera_watch
-    {208, 2},  // trap_obj_is_hover
-    {209, 1},  // trap_obj_dead
-    {210, 1},  // trap_obj_search_by_part
-    {211, 1},  // trap_obj_pattern_enable
-    {212, 1},  // trap_obj_pattern_disable
-    {213, 2},  // trap_obj_part
-    {214, 1},  // trap_obj_hook_stop
-    {217, 1},  // trap_obj_set_pos_trans
-    {218, 1},  // trap_obj_set_unit_arg
-    {219, 1},  // trap_obj_camera_start
-    {220, 1},  // trap_obj_move_to_space
-    {221, 2},  // trap_obj_can_decide_command
-    {222, 2},  // trap_obj_get_entry_id
-    {223, 0},  // trap_camera_cancel
-    {224, 2},  // trap_obj_is_action_air
-    {225, 2},  // trap_obj_is_star
-    {226, 1},  // trap_obj_scatter_prize_mu
-    {227, 1},  // trap_obj_jump_direct
-    {228, 2},  // trap_sheet_hp
-    {229, 2},  // trap_sheet_max_hp
-    {230, 2},  // trap_sheet_hp_rate
-    {231, 1},  // trap_sheet_set_min_hp
-    {232, 2},  // trap_sheet_min_hp
-    {233, 1},  // trap_sheet_set_hp
-    {234, 2},  // trap_party_get_weapon
-    {235, 2},  // trap_party_hand_to_bone
-    {236, 1},  // trap_obj_motion_unsync
-    {237, 1},  // trap_command_override_top
-    {238, 2},  // trap_obj_motion_capture_id
-    {239, 2},  // trap_obj_is_unit_active
-    {240, 0},  // trap_obj_scatter_prize_tt
-    {241, 1},  // trap_act_shout
-    {242, 0},  // trap_player_capture_form
-    {243, 0},  // trap_player_capture_form_end
-    {244, 0},  // trap_status_is_battle
-    {245, 0},  // trap_target_clear_before_player
-    {246, 0},  // trap_target_clear_after_player
-    {247, 3},  // trap_bg_get_random_pos
-    {248, 3},  // trap_bg_get_random_pos_air
-    {249, 0},  // trap_status_set_prize_ratio
-    {250, 0},  // trap_status_set_lockon_ratio
-    {251, 1},  // trap_light_fadein
-    {252, 3},  // trap_camera_apply_pos
-    {253, 2},  // trap_obj_can_capture_control
-    {254, 2},  // trap_obj_is_ride
-    {255, 1},  // trap_obj_disable_occ
-    {256, 1},  // trap_obj_enable_occ
-    {257, 1},  // trap_light_set_fog_near
-    {258, 1},  // trap_light_set_fog_far
-    {259, 1},  // trap_light_set_fog_min
-    {260, 1},  // trap_light_set_fog_max
-    {261, 0},  // trap_sheet_munny
-    {262, 1},  // trap_obj_voice
-    {263, 1},  // trap_player_set_exec_rc
-    {264, 0},  // trap_status_secure_mode_end
-    {265, 1},  // trap_obj_set_medal
-    {266, 2},  // trap_obj_get_medal
-    {267, 1},  // trap_obj_scatter_medal
-    {268, 1},  // trap_obj_action_lightcycle
-    {269, 3},  // trap_obj_get_lightcycle_movement
-    {270, 1},  // trap_obj_motion_disable_anmatr_effect
-    {271, 1},  // trap_obj_motion_enable_anmatr_effect
-    {272, 2},  // trap_obj_is_dead
-    {273, 0},  // trap_signal_hook
-    {274, 0},  // trap_event_get_rest_time
-    {275, 1},  // trap_obj_recov_holylight
-    {276, 1},  // trap_obj_use_mp
-    {277, 1},  // trap_obj_reraise
-    {278, 1},  // trap_obj_scatter_prize_tr
-    {279, 1},  // trap_prize_appear_tr
-    {280, 0},  // trap_sheet_add_munny
-    {281, 1},  // trap_camera_begin_scope
-    {283, 0},  // trap_camera_end_scope
-    {284, 0},  // trap_tutorial_pause
-    {285, 2},  // trap_obj_show_picture
-    {286, 0},  // trap_status_hide_shadow
-    {287, 0},  // trap_status_show_shadow
-    {288, 0},  // trap_status_begin_free_ability
-    {289, 0},  // trap_status_end_free_ability
-    {290, 1},  // trap_picture_change
-    {291, 1},  // trap_obj_levelup_unit
-    {292, 1},  // trap_obj_search_by_unit_arg
-    {293, 0},  // trap_event_control_off
-    {294, 0},  // trap_event_control_on
-    {295, 0},  // trap_camera_reset
-    {296, 0},  // trap_tutorial_open
-    {297, 2},  // trap_player_get_rc
-    {298, 0},  // trap_worldwork_get
-    {299, 0},  // trap_area_set_next_entrance
-    {300, 0},  // trap_prize_num
-    {301, 2},  // trap_tutorial_is_open
-    {302, 1},  // trap_obj_set_skateboard_mode
-    {303, 0},  // trap_area_cost_ratio
-    {304, 1},  // trap_obj_search_by_glance
-    {305, 0},  // trap_camera_eye
-    {306, 0},  // trap_camera_at
-    {307, 1},  // trap_obj_search_by_camera
-    {308, 1},  // trap_obj_capture_command
-    {309, 2},  // trap_sysobj_is_player
-    {310, 2},  // trap_obj_get_weight
-    {311, 1},  // trap_sheet_set_element_rate
-    {312, 0},  // trap_camera_set_scope_zoom
-    {313, 0},  // trap_camera_set_scope_closeup_distance
-    {314, 1},  // trap_camera_set_scope_target_pos
-    {315, 1},  // trap_picture_set_pos
-    {316, 2},  // trap_camera_get_projection_pos
-    {317, 0},  // trap_status_no_gameover
-    {318, 1},  // trap_obj_play_se
-    {319, 2},  // trap_sysobj_is_sora
-    {320, 0},  // trap_unit_get_enemy_num
-    {321, 1},  // trap_player_lockon
-    {322, 0},  // trap_command_enable_item
-    {323, 2},  // trap_obj_count_entry
-    {324, 1},  // trap_obj_pattern_reset
-    {325, 1},  // trap_obj_reaction_callback
-    {326, 0},  // trap_bg_set_animation_speed
-    {327, 1},  // trap_prize_get_all_tr
-    {328, 1},  // trap_obj_dead_mark
-    {329, 1},  // trap_sheet_set_prize_range
-    {330, 1},  // trap_obj_set_cannon_camera_offset
-    {331, 2},  // trap_obj_each_all
-    {332, 2},  // trap_sysobj_is_btlnpc
-    {333, 1},  // trap_obj_set_cannon_param
-    {334, 0},  // trap_command_enable
-    {335, 1},  // trap_obj_disable_occ_bone
-    {336, 1},  // trap_obj_enable_occ_bone
-    {337, 0},  // trap_command_set_side_b
-    {338, 2},  // trap_prize_return_ca
-    {339, 2},  // trap_prize_vacuum_ca
-    {340, 1},  // trap_prize_vacuum_range_ca
-    {341, 0},  // trap_prize_num_ca
-    {342, 1},  // trap_prize_appear_num
-    {343, 2},  // trap_obj_is_equip_ability
-    {344, 1},  // trap_obj_clear_occ
-    {345, 2},  // trap_command_override_slot
-    {346, 1},  // trap_command_slot_set_status
-    {347, 2},  // trap_obj_can_see
-    {348, 1},  // trap_sheet_set_hitback_addition
-    {349, 1},  // trap_obj_effect_kill_all
-    {350, 0},  // trap_status_close_pete_curtain
-    {351, 0},  // trap_status_open_pete_curtain
-    {352, 0},  // trap_area_set_return_tr
-    {353, 1},  // trap_obj_start_mpdrive
-    {354, 0},  // trap_event_layer_off
-    {355, 2},  // trap_player_can_capture_form
-    {356, 0},  // trap_event_layer_on
-    {357, 2},  // trap_sheet_attack_level
-    {358, 1},  // trap_sheet_set_attack_level
-    {359, 1},  // trap_obj_hook_command_image
-    {360, 1},  // trap_obj_reset_command_image
-    {361, 2},  // trap_sheet_level
-    {362, 0},  // trap_treasure_get
-    {363, 1},  // trap_prize_appear_xaldin
-    {364, 0},  // trap_jigsaw_get
-    {365, 0},  // trap_command_disable_group
-    {366, 0},  // trap_command_enable_group
-    {367, 2},  // trap_obj_get_move_to_space_pos
+    {0, 0, 0},  // trap_sysobj_appear
+    {1, 1, 0},  // trap_obj_set_rot
+    {2, 2, 2},  // trap_sysobj_moveto
+    {3, 0, 0},  // trap_sysobj_player
+    {4, 1, 2},  // trap_obj_wish_dir
+    {5, 1, 1},  // trap_act_table_init
+    {6, 1, 3},  // trap_act_table_add
+    {7, 1, 2},  // trap_obj_set_act_table
+    {8, 1, 2},  // trap_obj_act_start
+    {9, 1, 2},  // trap_obj_act_push
+    {10, 2, 0},  // trap_obj_is_act_exec
+    {11, 1, 0},  // trap_sysobj_motion_start
+    {12, 1, 0},  // trap_sysobj_motion_change
+    {13, 1, 0},  // trap_sysobj_motion_push
+    {14, 2, 0},  // trap_sysobj_motion_is_end
+    {15, 2, 0},  // trap_sysobj_motion_id
+    {17, 1, 0},  // trap_obj_leave_force
+    {18, 1, 0},  // trap_obj_attach
+    {19, 1, 0},  // trap_sysobj_fadeout
+    {20, 1, 0},  // trap_sysobj_fadein
+    {21, 2, 0},  // trap_obj_effect_start
+    {22, 2, 4},  // trap_obj_effect_start_pos
+    {23, 0, 0},  // trap_area_world
+    {24, 0, 0},  // trap_area_area
+    {25, 0, 0},  // trap_area_map_set
+    {26, 0, 0},  // trap_area_battle_set
+    {27, 0, 0},  // trap_area_event_set
+    {28, 1, 0},  // trap_obj_leave
+    {29, 2, 0},  // trap_obj_motion_capture
+    {30, 0, 0},  // trap_area_jump
+    {31, 0, 0},  // trap_area_setjump
+    {32, 0, 0},  // trap_message_open
+    {33, 1, 1},  // trap_message_close
+    {34, 0, 0},  // trap_event_is_exec
+    {35, 0, 0},  // trap_area_init
+    {36, 0, 0},  // trap_bg_hide
+    {37, 0, 0},  // trap_bg_show
+    {38, 1, 0},  // trap_obj_set_team
+    {39, 2, 0},  // trap_obj_unit_arg
+    {40, 2, 0},  // trap_obj_is_pirate_shade
+    {41, 1, 0},  // trap_signal_call
+    {42, 0, 0},  // func_obj_control_off
+    {43, 1, 0},  // func_obj_control_on
+    {44, 0, 0},  // func_history_clear_enemy
+    {45, 1, 1},  // func_area_activate_unit
+    {46, 0, 0},  // func_bg_barrier_on
+    {47, 0, 0},  // func_bg_barrier_off
+    {48, 2, 1},  // method_message_is_end
+    {49, 1, 0},  // method_obj_enable_reaction_command
+    {50, 1, 0},  // method_obj_disable_reaction_command
+    {51, 1, 0},  // method_obj_reset_reaction_command
+    {52, 1, 0},  // method_obj_enable_collision
+    {53, 1, 0},  // method_obj_disable_collision
+    {54, 1, 0},  // method_obj_reset_collision
+    {55, 1, 2},  // method_obj_jump
+    {56, 2, 0},  // method_obj_is_culling
+    {57, 2, 0},  // trap_obj_is_jump
+    {58, 1, 2},  // trap_obj_fly
+    {59, 2, 0},  // trap_obj_is_fly
+    {60, 2, 0},  // trap_obj_is_air
+    {61, 1, 0},  // trap_sysobj_motion_frame_start
+    {62, 3, 0},  // trap_obj_get_moved
+    {63, 2, 0},  // trap_obj_is_motion_in_loop
+    {64, 3, 0},  // trap_obj_get_wish_movement
+    {65, 1, 0},  // trap_obj_exec_fall
+    {66, 1, 0},  // trap_obj_exec_land
+    {67, 2, 0},  // trap_obj_motion_get_length
+    {68, 2, 0},  // trap_obj_motion_get_loop_top
+    {69, 2, 0},  // trap_obj_motion_get_time
+    {70, 1, 0},  // trap_obj_set_flag
+    {71, 1, 0},  // trap_obj_reset_flag
+    {72, 2, 0},  // trap_obj_check_flag
+    {73, 1, 2},  // trap_obj_hover
+    {74, 1, 0},  // trap_obj_idle
+    {75, 1, 0},  // trap_obj_motion_hook
+    {76, 1, 0},  // trap_obj_motion_unhook
+    {77, 2, 0},  // trap_obj_motion_is_hook
+    {78, 2, 0},  // trap_obj_motion_is_no_control
+    {79, 1, 2},  // trap_obj_set_dir
+    {80, 2, 2},  // trap_obj_turn_dir
+    {81, 1, 2},  // trap_obj_act_wedge
+    {82, 2, 0},  // trap_obj_thread_start
+    {83, 3, 4},  // trap_obj_apply_bone_matrix
+    {84, 2, 0},  // trap_obj_sheet
+    {85, 1, 0},  // trap_obj_texanm_start
+    {86, 1, 0},  // trap_obj_texanm_stop
+    {87, 2, 0},  // trap_obj_effect_start_bind
+    {88, 3, 0},  // trap_obj_target_pos
+    {89, 1, 2},  // trap_obj_move_request
+    {90, 1, 2},  // trap_obj_act_shout
+    {91, 1, 0},  // trap_obj_star
+    {92, 1, 0},  // trap_obj_scatter_prize
+    {93, 0, 0},  // trap_sysobj_party
+    {94, 2, 0},  // trap_sysobj_is_exist
+    {95, 1, 0},  // trap_obj_fly_to_jump
+    {96, 2, 0},  // trap_obj_get_action
+    {97, 2, 0},  // trap_obj_spec
+    {98, 3, 0},  // trap_obj_step_pos
+    {99, 2, 0},  // trap_obj_float_height
+    {100, 0, 0},  // trap_obj_jump_height_to_uptime
+    {101, 2, 0},  // trap_obj_motion_is_capture
+    {102, 1, 0},  // trap_obj_detach
+    {103, 0, 0},  // trap_obj_set_detach_callback
+    {104, 1, 0},  // trap_obj_shadow_move_start
+    {105, 1, 0},  // trap_obj_shadow_move_end
+    {106, 1, 0},  // trap_signal_reserve_hp
+    {107, 1, 0},  // trap_obj_motion_speed
+    {108, 1, 0},  // trap_obj_show_part
+    {109, 1, 0},  // trap_obj_hide_part
+    {110, 2, 0},  // trap_obj_get_appear_way
+    {111, 1, 2},  // trap_obj_set_movement
+    {112, 1, 4},  // trap_obj_hook
+    {113, 3, 0},  // trap_player_get_movement
+    {114, 1, 1},  // trap_obj_search_by_entry
+    {115, 1, 0},  // trap_obj_set_jump_motion
+    {117, 0, 0},  // trap_command_cage_on
+    {118, 0, 0},  // trap_command_cage_off
+    {119, 2, 2},  // trap_obj_check_step
+    {120, 3, 1},  // trap_target_pos
+    {121, 1, 1},  // trap_target_search
+    {122, 0, 0},  // trap_obj_dump
+    {123, 1, 0},  // trap_obj_tex_fade_set
+    {124, 2, 0},  // trap_obj_is_entry_fly
+    {125, 1, 0},  // trap_obj_tex_fade_start
+    {126, 1, 0},  // trap_obj_motion_sync
+    {127, 1, 0},  // trap_obj_act_clear
+    {128, 1, 0},  // trap_obj_sysjump
+    {129, 1, 2},  // trap_obj_blow
+    {130, 2, 0},  // trap_obj_cmp
+    {131, 2, 1},  // trap_target_dup
+    {132, 1, 1},  // trap_target_free
+    {133, 1, 0},  // trap_obj_hide
+    {134, 1, 0},  // trap_obj_show
+    {135, 2, 7},  // trap_bg_cross_pos
+    {136, 0, 0},  // trap_bg_is_floor
+    {137, 0, 0},  // trap_bg_get_normal
+    {138, 2, 1},  // trap_pax_start
+    {139, 2, 1},  // trap_pax_start_bind
+    {140, 2, 1},  // trap_target_is_exist
+    {141, 2, 3},  // trap_bg_ground_pos
+    {142, 1, 0},  // trap_signal_reserve_min_hp
+    {143, 1, 1},  // trap_obj_search_by_serial
+    {144, 2, 0},  // trap_obj_serial
+    {145, 2, 0},  // trap_obj_touch_zone
+    {146, 1, 2},  // trap_obj_hitback
+    {147, 3, 0},  // trap_obj_pos
+    {148, 1, 2},  // trap_obj_set_pos
+    {149, 2, 0},  // trap_obj_effect_start_bind_other
+    {150, 2, 0},  // trap_obj_motion_check_range
+    {151, 2, 0},  // trap_obj_motion_check_trigger
+    {152, 0, 0},  // trap_status_is_mission
+    {153, 1, 2},  // trap_obj_reset_pos
+    {154, 0, 0},  // trap_status_secure_mode_start
+    {155, 2, 0},  // trap_obj_add_hp
+    {156, 1, 2},  // trap_obj_hop
+    {157, 1, 2},  // trap_obj_camera_start
+    {158, 1, 1},  // trap_bg_set_belt_conveyor
+    {159, 0, 0},  // trap_bg_set_uvscroll_speed
+    {160, 1, 1},  // trap_target_set_obj
+    {161, 2, 0},  // trap_obj_is_attach
+    {162, 1, 0},  // trap_target_set_before_player
+    {163, 0, 0},  // trap_target_set_after_player
+    {164, 1, 2},  // trap_obj_camera_start_global
+    {165, 1, 0},  // trap_command_override
+    {166, 2, 1},  // trap_target_attack
+    {167, 1, 2},  // trap_obj_act_start_pri
+    {168, 1, 2},  // trap_obj_flyjump
+    {169, 1, 2},  // trap_obj_effect_unbind
+    {170, 2, 0},  // trap_obj_unit_group
+    {171, 0, 0},  // trap_status_no_leave
+    {172, 2, 0},  // trap_obj_can_look
+    {173, 2, 2},  // trap_obj_can_look_pos
+    {174, 1, 0},  // trap_obj_look_start
+    {175, 1, 2},  // trap_obj_look_start_pos
+    {176, 1, 0},  // trap_obj_look_end
+    {177, 2, 0},  // trap_obj_set_path
+    {178, 3, 0},  // trap_obj_get_path_movement
+    {179, 1, 0},  // trap_obj_set_fall_motion
+    {180, 1, 0},  // trap_obj_set_land_motion
+    {181, 2, 0},  // trap_light_create
+    {182, 1, 1},  // trap_light_set_flag
+    {183, 1, 1},  // trap_light_set_color
+    {184, 1, 1},  // trap_light_fadeout
+    {185, 1, 0},  // trap_obj_set_parts_color
+    {186, 1, 0},  // trap_obj_reset_parts_color
+    {187, 0, 0},  // trap_status_prize_drain_start
+    {188, 0, 0},  // trap_status_prize_drain_end
+    {189, 1, 0},  // trap_obj_history_mark
+    {190, 2, 0},  // trap_obj_is_history_mark
+    {191, 2, 0},  // trap_obj_lockon_target
+    {192, 2, 0},  // trap_obj_is_motion_cancel
+    {193, 0, 0},  // trap_camera_warp
+    {194, 1, 0},  // trap_obj_set_stealth
+    {195, 1, 0},  // trap_obj_reset_stealth
+    {196, 0, 0},  // trap_area_entrance
+    {197, 0, 0},  // trap_area_cost_rest
+    {198, 1, 0},  // trap_obj_set_player_random_pos
+    {199, 1, 2},  // trap_obj_set_random_pos
+    {200, 1, 0},  // trap_obj_set_bg_collision_type
+    {201, 3, 0},  // trap_obj_dir
+    {202, 0, 0},  // trap_unit_disable
+    {203, 0, 0},  // trap_unit_enable
+    {204, 0, 0},  // trap_status_force_leave_start
+    {205, 0, 0},  // trap_status_force_leave_end
+    {206, 0, 0},  // trap_status_is_force_leave
+    {207, 1, 0},  // trap_camera_watch
+    {208, 2, 0},  // trap_obj_is_hover
+    {209, 1, 0},  // trap_obj_dead
+    {210, 1, 1},  // trap_obj_search_by_part
+    {211, 1, 0},  // trap_obj_pattern_enable
+    {212, 1, 0},  // trap_obj_pattern_disable
+    {213, 2, 0},  // trap_obj_part
+    {214, 1, 0},  // trap_obj_hook_stop
+    {217, 1, 2},  // trap_obj_set_pos_trans
+    {218, 1, 0},  // trap_obj_set_unit_arg
+    {219, 1, 2},  // trap_obj_camera_start
+    {220, 1, 0},  // trap_obj_move_to_space
+    {221, 2, 0},  // trap_obj_can_decide_command
+    {222, 2, 0},  // trap_obj_get_entry_id
+    {223, 0, 0},  // trap_camera_cancel
+    {224, 2, 0},  // trap_obj_is_action_air
+    {225, 2, 0},  // trap_obj_is_star
+    {226, 1, 0},  // trap_obj_scatter_prize_mu
+    {227, 1, 2},  // trap_obj_jump_direct
+    {228, 2, 1},  // trap_sheet_hp
+    {229, 2, 1},  // trap_sheet_max_hp
+    {230, 2, 1},  // trap_sheet_hp_rate
+    {231, 1, 1},  // trap_sheet_set_min_hp
+    {232, 2, 1},  // trap_sheet_min_hp
+    {233, 1, 1},  // trap_sheet_set_hp
+    {234, 2, 0},  // trap_party_get_weapon
+    {235, 2, 0},  // trap_party_hand_to_bone
+    {236, 1, 0},  // trap_obj_motion_unsync
+    {237, 1, 0},  // trap_command_override_top
+    {238, 2, 0},  // trap_obj_motion_capture_id
+    {239, 2, 0},  // trap_obj_is_unit_active
+    {240, 0, 0},  // trap_obj_scatter_prize_tt
+    {241, 1, 1},  // trap_act_shout
+    {242, 0, 0},  // trap_player_capture_form
+    {243, 0, 0},  // trap_player_capture_form_end
+    {244, 0, 0},  // trap_status_is_battle
+    {245, 0, 0},  // trap_target_clear_before_player
+    {246, 0, 0},  // trap_target_clear_after_player
+    {247, 3, 1},  // trap_bg_get_random_pos
+    {248, 3, 1},  // trap_bg_get_random_pos_air
+    {249, 0, 0},  // trap_status_set_prize_ratio
+    {250, 0, 0},  // trap_status_set_lockon_ratio
+    {251, 1, 1},  // trap_light_fadein
+    {252, 3, 1},  // trap_camera_apply_pos
+    {253, 2, 0},  // trap_obj_can_capture_control
+    {254, 2, 0},  // trap_obj_is_ride
+    {255, 1, 0},  // trap_obj_disable_occ
+    {256, 1, 0},  // trap_obj_enable_occ
+    {257, 1, 1},  // trap_light_set_fog_near
+    {258, 1, 1},  // trap_light_set_fog_far
+    {259, 1, 1},  // trap_light_set_fog_min
+    {260, 1, 1},  // trap_light_set_fog_max
+    {261, 0, 0},  // trap_sheet_munny
+    {262, 1, 0},  // trap_obj_voice
+    {263, 1, 0},  // trap_player_set_exec_rc
+    {264, 0, 0},  // trap_status_secure_mode_end
+    {265, 1, 0},  // trap_obj_set_medal
+    {266, 2, 0},  // trap_obj_get_medal
+    {267, 1, 0},  // trap_obj_scatter_medal
+    {268, 1, 0},  // trap_obj_action_lightcycle
+    {269, 3, 0},  // trap_obj_get_lightcycle_movement
+    {270, 1, 0},  // trap_obj_motion_disable_anmatr_effect
+    {271, 1, 0},  // trap_obj_motion_enable_anmatr_effect
+    {272, 2, 0},  // trap_obj_is_dead
+    {273, 0, 0},  // trap_signal_hook
+    {274, 0, 0},  // trap_event_get_rest_time
+    {275, 1, 0},  // trap_obj_recov_holylight
+    {276, 1, 0},  // trap_obj_use_mp
+    {277, 1, 0},  // trap_obj_reraise
+    {278, 1, 0},  // trap_obj_scatter_prize_tr
+    {279, 1, 1},  // trap_prize_appear_tr
+    {280, 0, 0},  // trap_sheet_add_munny
+    {281, 1, 0},  // trap_camera_begin_scope
+    {283, 0, 0},  // trap_camera_end_scope
+    {284, 0, 0},  // trap_tutorial_pause
+    {285, 2, 0},  // trap_obj_show_picture
+    {286, 0, 0},  // trap_status_hide_shadow
+    {287, 0, 0},  // trap_status_show_shadow
+    {288, 0, 0},  // trap_status_begin_free_ability
+    {289, 0, 0},  // trap_status_end_free_ability
+    {290, 1, 1},  // trap_picture_change
+    {291, 1, 0},  // trap_obj_levelup_unit
+    {292, 1, 1},  // trap_obj_search_by_unit_arg
+    {293, 0, 0},  // trap_event_control_off
+    {294, 0, 0},  // trap_event_control_on
+    {295, 0, 0},  // trap_camera_reset
+    {296, 0, 0},  // trap_tutorial_open
+    {297, 2, 0},  // trap_player_get_rc
+    {298, 0, 0},  // trap_worldwork_get
+    {299, 0, 0},  // trap_area_set_next_entrance
+    {300, 0, 0},  // trap_prize_num
+    {301, 2, 0},  // trap_tutorial_is_open
+    {302, 1, 0},  // trap_obj_set_skateboard_mode
+    {303, 0, 0},  // trap_area_cost_ratio
+    {304, 1, 1},  // trap_obj_search_by_glance
+    {305, 0, 0},  // trap_camera_eye
+    {306, 0, 0},  // trap_camera_at
+    {307, 1, 3},  // trap_obj_search_by_camera
+    {308, 1, 0},  // trap_obj_capture_command
+    {309, 2, 0},  // trap_sysobj_is_player
+    {310, 2, 0},  // trap_obj_get_weight
+    {311, 1, 1},  // trap_sheet_set_element_rate
+    {312, 0, 0},  // trap_camera_set_scope_zoom
+    {313, 0, 0},  // trap_camera_set_scope_closeup_distance
+    {314, 1, 1},  // trap_camera_set_scope_target_pos
+    {315, 1, 1},  // trap_picture_set_pos
+    {316, 2, 1},  // trap_camera_get_projection_pos
+    {317, 0, 0},  // trap_status_no_gameover
+    {318, 1, 0},  // trap_obj_play_se
+    {319, 2, 0},  // trap_sysobj_is_sora
+    {320, 0, 0},  // trap_unit_get_enemy_num
+    {321, 1, 0},  // trap_player_lockon
+    {322, 0, 0},  // trap_command_enable_item
+    {323, 2, 0},  // trap_obj_count_entry
+    {324, 1, 0},  // trap_obj_pattern_reset
+    {325, 1, 0},  // trap_obj_reaction_callback
+    {326, 0, 0},  // trap_bg_set_animation_speed
+    {327, 1, 0},  // trap_prize_get_all_tr
+    {328, 1, 0},  // trap_obj_dead_mark
+    {329, 1, 1},  // trap_sheet_set_prize_range
+    {330, 1, 6},  // trap_obj_set_cannon_camera_offset
+    {331, 2, 0},  // trap_obj_each_all
+    {332, 2, 0},  // trap_sysobj_is_btlnpc
+    {333, 1, 0},  // trap_obj_set_cannon_param
+    {334, 0, 0},  // trap_command_enable
+    {335, 1, 0},  // trap_obj_disable_occ_bone
+    {336, 1, 0},  // trap_obj_enable_occ_bone
+    {337, 0, 0},  // trap_command_set_side_b
+    {338, 2, 0},  // trap_prize_return_ca
+    {339, 2, 0},  // trap_prize_vacuum_ca
+    {340, 1, 0},  // trap_prize_vacuum_range_ca
+    {341, 0, 0},  // trap_prize_num_ca
+    {342, 1, 1},  // trap_prize_appear_num
+    {343, 2, 0},  // trap_obj_is_equip_ability
+    {344, 1, 0},  // trap_obj_clear_occ
+    {345, 2, 0},  // trap_command_override_slot
+    {346, 1, 1},  // trap_command_slot_set_status
+    {347, 2, 0},  // trap_obj_can_see
+    {348, 1, 1},  // trap_sheet_set_hitback_addition
+    {349, 1, 0},  // trap_obj_effect_kill_all
+    {350, 0, 0},  // trap_status_close_pete_curtain
+    {351, 0, 0},  // trap_status_open_pete_curtain
+    {352, 0, 0},  // trap_area_set_return_tr
+    {353, 1, 0},  // trap_obj_start_mpdrive
+    {354, 0, 0},  // trap_event_layer_off
+    {355, 2, 0},  // trap_player_can_capture_form
+    {356, 0, 0},  // trap_event_layer_on
+    {357, 2, 1},  // trap_sheet_attack_level
+    {358, 1, 1},  // trap_sheet_set_attack_level
+    {359, 1, 0},  // trap_obj_hook_command_image
+    {360, 1, 0},  // trap_obj_reset_command_image
+    {361, 2, 1},  // trap_sheet_level
+    {362, 0, 0},  // trap_treasure_get
+    {363, 1, 1},  // trap_prize_appear_xaldin
+    {364, 0, 0},  // trap_jigsaw_get
+    {365, 0, 0},  // trap_command_disable_group
+    {366, 0, 0},  // trap_command_enable_group
+    {367, 2, 0},  // trap_obj_get_move_to_space_pos
 };
 
 }  // namespace kh2coop::freed_actor

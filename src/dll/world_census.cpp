@@ -987,9 +987,17 @@ Addr GameHandlePointer(Dword handle) {
     return static_cast<Addr>(base | (handle & 0x1FFFFFFu));
 }
 
+// Whether an effect is in the game's chain of live ones (head *(exe+0xB1D988), next handle at +0x40). Call it inside RunGuarded.
+bool InLiveEffectChain(Addr effect) {
+    return effect_kill_guard::InChain(Peek<Addr>(GameBase() + 0xB1D988), effect, 4096, [](Addr inst) -> Addr {
+        const Dword next = Peek<Dword>(inst + 0x40);
+        return next ? GameHandlePointer(next) : 0;
+    });
+}
+
 // Whether the thing a handle argument names is there in the way the call uses it: a light is a slot in the exe; an
 // object call reads the object's own handle at +4 and resolves that too.
-bool HandleArgUsable(Qword arg, HandleKind kind) {
+bool HandleArgUsable(Qword arg, HandleKind kind, unsigned table, unsigned index) {
     const Addr target = GameHandlePointer(static_cast<Dword>(arg));
     if (!target) return false;
     if (kind == HandleKind::Light || kind == HandleKind::Picture) return IsExeAddress(target);
@@ -997,6 +1005,10 @@ bool HandleArgUsable(Qword arg, HandleKind kind) {
         Dword self = 0;
         if (!RunGuarded([&] { self = Peek<Dword>(target + 4); })) return false;
         return GameHandlePointer(self) != 0;
+    }
+    if (kind == HandleKind::Effect && effect_kill_guard::UsesParticles(table, index)) {
+        bool there = false;
+        return RunGuarded([&] { there = effect_kill_guard::HasParticles(Peek<Qword>(target + 0x30)) && InLiveEffectChain(target); }) && there;
     }
     return true;
 }
@@ -1040,11 +1052,7 @@ bool EffectHandleEndable(Qword arg, unsigned index, bool* endedLetThrough) {
     Qword particleSystem = 0;
     Dword flags = 0;
     const bool ok = RunGuarded([&] {
-        const Addr head = Peek<Addr>(GameBase() + 0xB1D988);
-        member = effect_kill_guard::InChain(head, target, 4096, [](Addr inst) -> Addr {
-            const Dword next = Peek<Dword>(inst + 0x40);
-            return next ? GameHandlePointer(next) : 0;
-        });
+        member = InLiveEffectChain(target);
         if (member) {
             particleSystem = Peek<Qword>(target + 0x30);
             flags = Peek<Dword>(target + 0xC);
@@ -1066,13 +1074,7 @@ void DescribeEffectSlot(Qword arg, char* out, std::size_t cap) {
     bool member = false;
     Qword particleSystem = 0;
     Dword flags = 0;
-    const bool chainOk = RunGuarded([&] {
-        const Addr head = Peek<Addr>(GameBase() + 0xB1D988);
-        member = effect_kill_guard::InChain(head, target, 4096, [](Addr inst) -> Addr {
-            const Dword next = Peek<Dword>(inst + 0x40);
-            return next ? GameHandlePointer(next) : 0;
-        });
-    });
+    const bool chainOk = RunGuarded([&] { member = InLiveEffectChain(target); });
     const bool slotOk = RunGuarded([&] {
         particleSystem = Peek<Qword>(target + 0x30);
         flags = Peek<Dword>(target + 0xC);
@@ -1154,7 +1156,7 @@ bool SwallowMissingHandle(int trapSlot, const TrapEntry& entry, Qword* args) {
     int missing = -1;
     for (int i = 0; i < 2 && missing < 0; ++i) {
         if (!(call.handleArgs & (1 << i))) continue;
-        const bool usable = isSheet ? SheetArgUsable(args[i], entry.table, entry.index) : HandleArgUsable(args[i], call.kind);
+        const bool usable = isSheet ? SheetArgUsable(args[i], entry.table, entry.index) : HandleArgUsable(args[i], call.kind, entry.table, entry.index);
         if (!usable) missing = i;
     }
     // An effect-ending call needs an instance of the live chain.
@@ -1559,7 +1561,8 @@ bool SwallowFreedActor(const TrapEntry& entry, Qword* args) {
     std::uint64_t ageMs = 0;
     Addr stale = 0;
     int slot = -1;
-    const unsigned scan = freed_actor::SlotsToScan(argc > 0 ? static_cast<unsigned>(argc) : 0u, rule->argMask);
+    const unsigned scan = freed_actor::SlotsToScan(argc > 0 ? static_cast<unsigned>(argc) : 0u,
+        freed_actor::ActorSlots(*rule, entry.table, entry.index));
     for (int i = 0; i < static_cast<int>(freed_actor::kMaxScanSlots) && stale == 0; ++i)
         if (scan & (1u << i)) {
             stale = StaleActorOfArg(args[i], &verdict, &ageMs);

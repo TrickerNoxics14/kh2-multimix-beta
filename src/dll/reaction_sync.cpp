@@ -581,6 +581,8 @@ bool SharedOffers() {
 int MainFriendId() { return PartyPlayersEnabled() ? PartyPlayersCanonicalPeer() : 1; }
 
 bool IsFriendId(int player) { return player > kHostId && player < kPlayerCount; }
+// The party's size is only a maximum: a place nobody has taken gets no mail (the link refuses it and logs a fault).
+bool SeatIsEmpty(int player) { return NetLinkPartyOnline() && !(NetLinkPartyMask() & (1u << player)); }
 
 // The actor of the Sora copy that stands for `player` in our game (0 if there is none).
 Ptr CopyActorOf(int player) {
@@ -1693,7 +1695,8 @@ void ShowHostOffer() {
 
 // Desync log, friend: the host offers us a command (a fresh offer of a boss our copy is bound to) while our own
 // command menu does not offer it (exe+0x2A10620+0xB42, the reaction command offered). Key P<n>; the host owns the
-// offer.
+// offer. Call 237 (trap_command_override_top: the Lingering Will's lock, Escape and Fall) fills the menu's four rows
+// instead, so it never shows there and is not compared.
 void NoteRcDesync() {
     constexpr std::uintptr_t kOfferedAt = 0xB42;  // u16 in the command menu: the reaction command offered
     static bool open = false;
@@ -1702,7 +1705,7 @@ void NoteRcDesync() {
     const Word offered = RawRead<Word>(GameAddr(::kh2coop::offsets::kExe_2A10620 + kOfferedAt));
     for (const OfferNote& r : gRecvOffers) {
         if (r.bossNet == 0 || gTick - r.tick > kOfferLife || !HostWorldBoundActor(r.bossNet, r.bossInst)) continue;
-        const Word first = r.callNo == 165 ? r.words[1] : r.words[0];
+        const Word first = r.callNo == 165 ? r.words[1] : Word{0};
         if (first == 0) continue;
         anyOffer = true;
         if (!expected) expected = first;
@@ -1964,7 +1967,7 @@ void AnnounceTaken(Word bossNet, Word bossInst, Word cmd, int winner, Dword atta
     const unsigned players = std::min<unsigned>(NetLinkPlayerCount(), kPlayerCount);
     for (unsigned p = 0; p < players; ++p) {
         const int who = static_cast<int>(p);
-        if (!IsFriendId(who) || who == winner) continue;
+        if (!IsFriendId(who) || who == winner || SeatIsEmpty(who)) continue;
         gAtkOffered[who].Taken(bossNet);
         const Word words[4] = {cmd, static_cast<Word>(winner + 1), 0, 0};
         Mail(who, kPktOffer, bossNet, bossInst, 0, words);
@@ -1982,7 +1985,7 @@ void TellPress(Word bossNet, Word bossInst, Word cmd, int player) {
     const unsigned players = std::min<unsigned>(NetLinkPlayerCount(), kPlayerCount);
     const Word words[4] = {cmd, static_cast<Word>(player + 1), 0, 0};
     for (unsigned p = 1; p < players; ++p)
-        if (static_cast<int>(p) != player) Mail(static_cast<int>(p), kPktPress, bossNet, bossInst, 0, words);
+        if (static_cast<int>(p) != player && !SeatIsEmpty(static_cast<int>(p))) Mail(static_cast<int>(p), kPktPress, bossNet, bossInst, 0, words);
 }
 
 // Host, every frame: what one player's game shows and the others may press for them goes to everybody near the boss or that player.
@@ -2471,6 +2474,7 @@ bool CommandShareHolds(int table, int index, const std::uint64_t* args) {
     }
     if (!gActive || table != 1 || (index != 237 && index != 165) || !CoopOn()) return false;
     const Ptr boss = ActorFromArg(args[index == 237 ? 4 : 2]);
+    if (index == 165 && static_cast<Dword>(args[1]) == 655 && RideMovesHoldLaser(boss)) return true;
     if (!gIsHost || boss == 0) return false;
     MarkBossBusy(boss);
     const int seen = FriendBehindCopy(RawRead<Ptr>(GameAddr(kPlayer)));  // friend whose copy the script sees

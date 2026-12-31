@@ -115,8 +115,12 @@ SEPHIROTH_REFIGHTABLE = (
 # data files above, which the beta does not ship, so the beta has none of it either. Matched by path part.
 ENDLESS_VOID_PARTS = ("w_ex010_s0", "item-360.imd")
 
-# Riku and dual-wield Roxas, by path part prefix, and any part containing "riku".
-LOOK_PART_PREFIXES = ("p_cx400", "p_cx500", "w_ex010_rx", "lobby_roxas_dual")
+# The one-Keyblade Roxas's own moves: in the beta his look plays Sora's.
+ROXAS_MOVES = ("p_cx100.mset", "p_cx100_key.mset")
+
+# Riku, dual-wield Roxas, the PvP pages' and the Game Over screen's pictures, by path part prefix, and any part containing
+# "riku".
+LOOK_PART_PREFIXES = ("p_cx400", "p_cx500", "w_ex010_rx", "lobby_roxas_dual", "over_", "pvp_")
 
 _EXACT = frozenset(KKD_OVER_SS) | frozenset(SEPHIROTH_REFIGHTABLE)
 
@@ -127,7 +131,7 @@ def beta_removed(rel):
         return True
     for part in rel.split("/"):
         low = part.lower()
-        if low.startswith(LOOK_PART_PREFIXES) or "riku" in low:
+        if low.startswith(LOOK_PART_PREFIXES) or low in ROXAS_MOVES or "riku" in low:
             return True
         if low.startswith(ENDLESS_VOID_PARTS[0]) or low == ENDLESS_VOID_PARTS[1]:
             return True

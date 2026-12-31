@@ -1,7 +1,7 @@
 // Name tags (optional): each other player's name above their Sora, in that player's color (P1 red, P2 blue, P3 yellow,
 // P4 purple, P5 orange: the lock-on colors, lockon_sync.cpp).
 //
-// NAME_TAGS in kh2coop_player.ini: 0 = off, 1 = on, empty = on in the beta, off in the full version. It is read again
+// NAME_TAGS in kh2coop_player.ini: 0 = off, 1 = on, empty = on. It is read again
 // every two seconds, so a change in the file (or a menu that writes it) shows without a restart. Every game sends its own
 // name ("KH2n", every three seconds) whether or not it shows tags itself: NAME from kh2coop_player.ini when set, else the
 // Steam name, else "Player N" (a network game). Letters the game's font lacks are left out.
@@ -17,6 +17,8 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -26,6 +28,7 @@
 #include "button_signs.hpp"
 #include "common.hpp"
 #include "live_menu.hpp"
+#include "name_tag_bars.hpp"
 #include "name_text.hpp"
 #include "notice.hpp"
 #include "party_link.hpp"
@@ -84,8 +87,13 @@ using DrawListFn = void(__fastcall*)(void*);
 using DrawScaleFn = float*(__fastcall*)(float*, const float*);
 
 constexpr int kFontSize = 0x18;   // the marker texts' own size is 0x1E
-constexpr int kTagSize = 0x0A;    // small and a little see-through: there when you look for it, not in the way of a
+constexpr int kTagSize = 0x08;    // small and a little see-through: there when you look for it, not in the way of a
 constexpr u32 kTagAlpha = 0x60;   // fight (0x80 = opaque)
+constexpr addr_t kCameraPlace = 0x718C60 + 0x18;  // float x, y, z: where the camera is (VERIFIED_OFFSETS, "camera object")
+constexpr u32 kTagShadow = 0x70;  // how dark, under a tag that is all there
+constexpr u32 kNameLight = 0x48;  // on a bar the name is a lighter shade of the player's colour
+constexpr int kNameUp = 5;        // from the bar's middle to the text's top
+constexpr float kBarLeast = 40.0f;  // a short name's bar is as wide as this
 constexpr int kAlignCenter = 2;   // centered on x
 constexpr float kAboveHead = 190.0f;  // world units over the actor's feet (y is down)
 constexpr int kSendEveryFrames = 180;
@@ -102,8 +110,10 @@ struct Name {
 
 struct Tag {
     alignas(16) u8 layout[0x100];  // the game's text layout (0x90 bytes used)
-    int x, y;
+    int x, y;      // with a bar: the name's left end, else its middle
     u32 color;
+    int middle;    // over the head: where the bar's middle goes
+    float part;    // how much of it shows (NameTagPart)
 };
 
 bool g_ready = false;   // the game code looks as expected
@@ -115,6 +125,7 @@ char g_incoming[kPartyPlayerCount][kNameBytes] = {};  // a packet's name, taken 
 volatile LONG g_incomingNew[kPartyPlayerCount] = {};
 Tag g_tags[kPartyPlayerCount] = {};
 volatile LONG g_tagCount = 0;     // tags queued for the next text draw
+bool g_onBars = false;            // they are drawn with their bars (name_tag_bars.cpp), not with the game's text
 u8 g_tagState[kPartyPlayerCount] = {};  // what the log last said about each tag (LogTag)
 
 // Screen text lines (ScreenTextSet): the encoded text outlives the frame (the layout keeps a pointer to it); the layout
@@ -251,7 +262,7 @@ void __fastcall HookTextDraw(void* layout, int x, int y, u32 color) {
     if (queued >= 0 && queued != g_drawnFrame) {
         g_drawnFrame = queued;
         const LONG count = g_tagCount;
-        for (LONG i = 0; i < count; ++i) g_realTextDraw(g_tags[i].layout, g_tags[i].x, g_tags[i].y, g_tags[i].color);
+        for (LONG i = 0; i < count && !g_onBars; ++i) g_realTextDraw(g_tags[i].layout, g_tags[i].x, g_tags[i].y, g_tags[i].color);
         if (g_linesQueued)
             for (const ScreenLine& line : g_lines)
                 if (line.shown && !line.menuTextY) g_realTextDraw(const_cast<u8*>(line.layout), line.x, line.y, line.color);
@@ -330,6 +341,44 @@ void LogTag(unsigned id, bool drawn, bool hidden) {
     LogLine("name tags: P%u's %s", id + 1, kSays[state]);
 }
 
+// The letters stay a little stronger than their bar, so a faint tag can still be read.
+u32 Through(u32 alpha, float part) { return static_cast<u32>(static_cast<float>(alpha) * (0.15f + 0.85f * part)); }
+
+// The names on their bars, with a shadow: called when the bars have been drawn.
+void DrawOnBars() {
+    for (LONG i = 0; i < g_tagCount; ++i) {
+        Tag& tag = g_tags[i];
+        g_realTextDraw(tag.layout, tag.x + 1, tag.y + 1, Through(kTagShadow, tag.part) << 24);
+        g_realTextDraw(tag.layout, tag.x, tag.y, tag.color);
+    }
+}
+
+int TagWidth(const Tag& tag) { return Read<std::int32_t>(reinterpret_cast<addr_t>(tag.layout) + kLayoutWidth); }
+
+// A bar under each queued name; without bars the names stay as they are, in the middle over the head.
+void PutOnBars() {
+    NameTagBar bars[kPartyPlayerCount];
+    int left[kPartyPlayerCount] = {};
+    for (LONG i = 0; i < g_tagCount; ++i) {
+        const Tag& tag = g_tags[i];
+        const float text = static_cast<float>(TagWidth(tag));
+        const float wide = std::max(kBarLeast, kTagBarRound + text + kTagBarFade);
+        bars[i] = {tag.x - static_cast<int>(wide / 2), tag.middle, wide, tag.color, tag.part};
+        left[i] = bars[i].left + static_cast<int>(kTagBarRound);
+    }
+    g_onBars = NameTagBarsShow(bars, g_tagCount, &DrawOnBars);
+    if (!g_onBars) return;
+    for (LONG i = 0; i < g_tagCount; ++i) {
+        Tag& tag = g_tags[i];
+        // the game draws a centred line half its width to the left of x
+        tag.x = left[i] + TagWidth(tag) / 2;
+        tag.y = tag.middle - kNameUp;
+        u32 light = Through(0x80, tag.part) << 24;
+        for (int s = 0; s < 24; s += 8) light |= std::min(0xFFu, (tag.color >> s & 0xFF) + kNameLight) << s;
+        tag.color = light;
+    }
+}
+
 void QueueTags() {
     const addr_t scene = Read<addr_t>(GameBase() + kHudSystem);
     const addr_t sora = Read<addr_t>(GameBase() + kListHead);
@@ -368,7 +417,10 @@ void QueueTags() {
         Fn<TextLayoutFn>(kTextLayoutRva)(tag.layout, 0, text, kTagSize, kAlignCenter);
         tag.x = static_cast<int>(screen[0]);
         tag.y = static_cast<int>(screen[1]) + kFontSize - kTagSize;  // y is the text's top: just over the head
-        tag.color = (kColors[id] & 0x00FFFFFFu) | kTagAlpha << 24;
+        tag.middle = tag.y + kNameUp;
+        const auto* camera = reinterpret_cast<const float*>(GameBase() + kCameraPlace);
+        tag.part = NameTagPart(std::hypot(pos[0] - camera[0], pos[1] - camera[1], pos[2] - camera[2]));
+        tag.color = (kColors[id] & 0x00FFFFFFu) | Through(kTagAlpha, tag.part) << 24;
         ++count;
         LogTag(id, true, hidden);
     }
@@ -436,6 +488,7 @@ void NameTagsFrame() {
     const bool inMenu = Read<u8>(GameBase() + kAddrMenuId) != 0xFF;
     if (g_shown && !inMenu) QueueTags();
     else g_tagCount = 0;
+    PutOnBars();
     LONG lines = 0;
     for (ScreenLine& line : g_lines) {
         line.shown = line.used && (line.menuTextY == kScreenTextAlways || line.menuTextY == kScreenTextOverFade ||

@@ -2358,7 +2358,7 @@ void HandleDebugShort(const char* buf) {
                                       static_cast<std::uint8_t>((amount >> 16) & 0xFF), ((amount >> 24) & 1) != 0);
             return;
         case 52: RoomFollowDebugHoldFollow(amount != 0); return;  // followhold <0|1>: our follow of the host does not start
-        case 55: RikuHoldDebug(amount); return;  // rikuhold <1 grab | 2 Riku's HP to 1 | 652-654 a command>
+        case 55: RikuHoldDebug(amount); return;  // rikuhold <1 grab | 2 Riku's HP to 1 | 5 we fall | 6 the Lingering Will's bow | 652-654 a command>
         case 56: NoticeDebug(amount); return;  // notice <0 short | 1 the longest>: a message at the top of the screen
         case 54: ProxyDebugItem(amount); return;  // itemuse <item> [player]: our Sora uses it, on himself or on that player's copy
         case 53: FormLookDebugDropDriveArea(); return;  // dropdrive: the game's drop(5000), as its Limit reload does

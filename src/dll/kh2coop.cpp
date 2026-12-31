@@ -371,7 +371,7 @@ constexpr char kOwnIniDefaults[] =
     "ENEMY_SCALE=\r\n"
     "ENEMY_SCALE_DEFAULT=50\r\n"
     "; the names of the other players over their heads, small and in their colors: 1 = on, 0 = off\r\n"
-    "; Empty = on with the beta, off with the full version. Do not change NAME_TAGS_DEFAULT.\r\n"
+    "; Empty = on. Do not change NAME_TAGS_DEFAULT.\r\n"
     "NAME_TAGS=\r\n"
     "NAME_TAGS_DEFAULT=1\r\n"
     "; the name the others see for you (empty = your Steam name)\r\n"
@@ -436,8 +436,8 @@ void MigrateOldDefaults() {
     if (old_default::ReplaceOnce(g_ownIniPath, L"ENEMY_SCALE", L"0", L"", L"ENEMY_SCALE_DEFAULT", L"50") == Result::Replaced) {
         LogLine("personal settings: Enemy HP is Up 50 in a party by default now (the file's ENEMY_SCALE=0, the old default, is empty now)");
     }
-    // The beta shows the name tags by default since Beta 3 (small ones); Beta 2 wrote NAME_TAGS=0.
-    if (BetaBuild() && old_default::ReplaceOnce(g_ownIniPath, L"NAME_TAGS", L"0", L"", L"NAME_TAGS_DEFAULT", L"1") == Result::Replaced) {
+    // The name tags are on by default (small ones); older versions wrote NAME_TAGS=0.
+    if (old_default::ReplaceOnce(g_ownIniPath, L"NAME_TAGS", L"0", L"", L"NAME_TAGS_DEFAULT", L"1") == Result::Replaced) {
         LogLine("personal settings: name tags are on by default now (the file's NAME_TAGS=0, the old default, is empty now)");
     }
 }

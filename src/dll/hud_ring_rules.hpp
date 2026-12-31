@@ -25,4 +25,17 @@ constexpr std::uint32_t News(Shown shown, int hp, bool down, std::uint32_t pendi
     return hp < shown.hp || (down && !shown.down) ? kHurtBit : kGainBit;
 }
 
+// The place of an animation in a HUD layout: at +0x10, x and y at its start and end (x0 x1 y0 y1), then the same for its centre.
+// A sprite's size works on the centre, not on the place. The low-HP warning (group 0x43) has nearly all of the ring's place in
+// its centre (-4 + 480, -12 + 300), so a smaller ring jumped up and to the left as long as it warned. All of it in the
+// place, as in the ring's other animations: the same at the game's own size, and it stays put at any other.
+struct Place {
+    int at[4], centre[4];
+};
+constexpr bool CentreIntoPlace(Place& p) {
+    if (p.centre[0] == 0 && p.centre[1] == 0 && p.centre[2] == 0 && p.centre[3] == 0) return false;
+    for (int i = 0; i < 4; ++i) p.at[i] += p.centre[i], p.centre[i] = 0;
+    return true;
+}
+
 }  // namespace kh2coop::hud_ring

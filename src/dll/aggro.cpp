@@ -61,6 +61,8 @@ constexpr Addr kExeActorCheck = 0x3BA720;
 
 // ---- Fields inside an actor ----
 constexpr Addr kFieldMotion = 0x180;
+constexpr Addr kFieldPlayedOn = 0x18C;
+constexpr Word kInTheirMotion = 1u << 14;  // a motion somebody else plays on it (script call 1/29)
 constexpr Addr kFieldTeam = static_cast<Addr>(::kh2coop::actor_field::kTeam);
 constexpr Addr kFieldHealthPtr = 0x5C0;
 constexpr Addr kFieldAiThread = 0x5B0;
@@ -521,10 +523,11 @@ int BossChoice(Addr boss, const char* model) {
     BossLock* lock = LockFor(boss);
     const int curIdx = lock != nullptr ? IndexOfPlayer(roster, count, lock->playerId) : -1;
     // Test only (KH2COOP_DEBUG=1 + KH2COOP_TEST_BOSS_PICK=N): the boss always goes for player N (1 = the host), to see
-    // what that player is offered.
+    // what that player is offered; for as long as they stand.
     static const bool debugOn = SettingInt("KH2COOP_DEBUG", 0) == 1;  // a test key: read once; the pick itself follows the session
     const int testPick = debugOn ? SessionSettingInt("KH2COOP_TEST_BOSS_PICK", 0) : 0;
-    if (testPick > 0 && IndexOfPlayer(roster, count, testPick - 1) >= 0) {
+    const int testIdx = testPick > 0 ? IndexOfPlayer(roster, count, testPick - 1) : -1;
+    if (testIdx >= 0 && !roster[testIdx].down) {
         if (lock != nullptr) lock->playerId = testPick - 1;
         return testPick - 1;
     }
@@ -555,6 +558,14 @@ int BossChoice(Addr boss, const char* model) {
         return captive;
     }
     if (boss == s_gripBoss) s_gripBoss = 0;  // it let go: the next grab is news again
+    // The Lingering Will's shots fly at "the player": the one he aims at, not whoever is nearest to the shot.
+    if (std::strcmp(model, "B_EX430") == 0) {
+        for (const BossLock& his : s_bossLocks.locks) {
+            char name[33];
+            if (his.who && his.who != boss && std::strncmp(ModelNameOf(his.who, name), "B_EX420", 7) == 0 &&
+                IndexOfPlayer(roster, count, his.playerId) >= 0) return his.playerId;
+        }
+    }
     if (lock != nullptr && curIdx >= 0 && now < lock->stickUntil) return lock->playerId;
 
     bool someoneUp = false;
@@ -1204,6 +1215,12 @@ int __fastcall OnAiRun(Addr thread, void* table, void* argA, void* argB) {
 // ---------------------------------------------------------------------------------------------
 // Enemy brain: bound enemies skip it; so do enemies waiting for a downed player
 // ---------------------------------------------------------------------------------------------
+// The one player still up is in a boss's hands. The catch is that boss's own move, and it has to run to its end: stopped
+// halfway, the command that frees the player found nothing to undo and crashed the game.
+bool HeldByAnEnemy(Addr player) {
+    return player != 0 && ((Peek32(player + kFieldPlayedOn) & kInTheirMotion) != 0 || RikuHoldKeeps(player));
+}
+
 bool EnemyShouldWait(Addr actor) {
     if (TeamOf(actor) != 2) return false;
     const Addr health = static_cast<Addr>(Peek64(actor + kFieldHealthPtr));
@@ -1222,6 +1239,7 @@ bool EnemyShouldWait(Addr actor) {
                 if (close && !DownForLong(roster[i].id)) downedClose = true;
                 continue;
             }
+            if (HeldByAnEnemy(roster[i].actor)) return false;
             standingExists = true;
             if (close) standingClose = true;
         }
@@ -1237,6 +1255,7 @@ bool EnemyShouldWait(Addr actor) {
     if (soraIsDown == copyIsDown || DownForLong(0) || DownForLong(1)) return false;
     const Addr standing = soraIsDown ? copy : sora;
     const Addr fallen = soraIsDown ? sora : copy;
+    if (HeldByAnEnemy(standing)) return false;
     if (SquaredGap(actor, standing) < kFarDistanceSq) return false;
     if (SquaredGap(actor, fallen) >= kFarDistanceSq) return false;
     return NearestStandingCompanion(actor) == 0;

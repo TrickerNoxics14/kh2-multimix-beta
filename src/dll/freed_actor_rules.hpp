@@ -57,7 +57,8 @@ constexpr Rule kRules[] = {
 
 // Every OTHER table-1 call that resolves an actor (freed_actor_calls.hpp, generated from the exe: 274 of the 363) gets a
 // default by what it returns, so a stale handle never reaches a call nobody listed. Slots 0..3 are scanned (an actor can
-// sit in any of the first four arguments); only an argument that names a ringed, removed actor ever triggers a rule.
+// sit in any of the first four arguments) unless the exe shows that the slot is never an actor (NotActors); only an argument
+// that names a ringed, removed actor ever triggers a rule.
 constexpr unsigned kDefaultArgMask = 0xF;
 constexpr Rule kDefaultSkip{1, 0, kDefaultArgMask, Action::Skip, 0};          // kind 1: no result
 constexpr Rule kDefaultAnswer{1, 0, kDefaultArgMask, Action::Answer, 0};      // kind 2: a scalar result
@@ -93,16 +94,30 @@ constexpr bool IsDefaultRule(const Rule* r) { return r == &kDefaultSkip || r == 
 // Calls that must run on a removed actor: the game's own existence test (trap_sysobj_is_exist, exe+0x42B0E0).
 constexpr bool IsGameLivenessTest(unsigned table, unsigned index) { return table == 1 && index == 94; }
 
-// The kind (0 none, 1 void, 2 scalar, 3 vector) of a table-1 call, or -1 when the call is not in the generated table.
-constexpr int KindOf(unsigned table, unsigned index) {
-    if (table != 1) return -1;
+// The generated row of a table-1 call, or nullptr.
+constexpr const CallKind* RowOf(unsigned table, unsigned index) {
+    if (table != 1) return nullptr;
     unsigned lo = 0, hi = static_cast<unsigned>(sizeof(kTable1Kinds) / sizeof(kTable1Kinds[0]));
     while (lo < hi) {
         const unsigned mid = (lo + hi) / 2;
-        if (kTable1Kinds[mid].index == index) return kTable1Kinds[mid].kind;
+        if (kTable1Kinds[mid].index == index) return &kTable1Kinds[mid];
         if (kTable1Kinds[mid].index < index) lo = mid + 1; else hi = mid;
     }
-    return -1;
+    return nullptr;
+}
+
+// The kind (0 none, 1 void, 2 scalar, 3 vector) of a table-1 call, or -1 when the call is not in the generated table.
+constexpr int KindOf(unsigned table, unsigned index) {
+    const CallKind* row = RowOf(table, index);
+    return row ? row->kind : -1;
+}
+
+// The slots of a table-1 call that are never an actor. A search writes the actor it found into the box of its first argument,
+// so what lies in that box before the call (the handle of an actor removed since) says nothing about the call. Leaving the
+// search out kept the removed actor in the script for good: Data Final Xemnas then held a Riku who no longer existed.
+constexpr unsigned NotActors(unsigned table, unsigned index) {
+    const CallKind* row = RowOf(table, index);
+    return row ? row->notActors : 0u;
 }
 
 // The rule of a call, or nullptr. The explicit rows win; a default row's table/index fields are not the call's (use the pointer
@@ -117,6 +132,11 @@ constexpr const Rule* FindRule(unsigned table, unsigned index) {
         case 3: return &kDefaultReadSelf;
         default: return nullptr;
     }
+}
+
+// The slots of a call the guard looks at: the explicit rows name theirs, a default row takes every slot that can be an actor.
+constexpr unsigned ActorSlots(const Rule& rule, unsigned table, unsigned index) {
+    return IsDefaultRule(&rule) ? rule.argMask & ~NotActors(table, index) : rule.argMask;
 }
 
 // A ring of removed actors. Slots are atomics (the free hook runs on the main thread, script calls may run on the AI thread): a

@@ -32,6 +32,7 @@ constexpr std::uintptr_t kExeCodeEnd = 0x579000;
 // How many crash reports one run may write, and how many have been written.
 constexpr LONG kCrashReportCap = 20;
 LONG g_crashReports = 0;
+LONG g_uncertainFaults = 0;  // counted apart: such a fault is mostly taken after all, and 20 of them left no room for a real crash
 // Flags for finding which loaded module owns an address without touching its refcount.
 constexpr DWORD kModuleByAddress = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
 struct DumpBridge {
@@ -590,7 +591,7 @@ LONG VehCrashReport(EXCEPTION_POINTERS* info, DWORD code) {
     if (std::strstr(where, "kh2coop.dll")) {
         if (!g_selfCatchEnabled) return EXCEPTION_CONTINUE_SEARCH;
         if (t_ownSearchUncertain) {
-            if (InterlockedIncrement(&g_crashReports) <= kCrashReportCap)
+            if (InterlockedIncrement(&g_uncertainFaults) <= kCrashReportCap)
                 LogLine("fault 0x%08lX at %s, thread %lu: in our own code; our search for an __except couldn't finish "
                     "(the normal dispatch decides; if the game ends now, this was it)", code, where, GetCurrentThreadId());
             // A stack overflow is never one an __except of ours takes: say where the stack went. Static storage only.

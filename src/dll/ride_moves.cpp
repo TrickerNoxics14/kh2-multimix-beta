@@ -29,8 +29,13 @@ struct Packet {
 #pragma pack(pop)
 static_assert(sizeof(Packet) == 12, "ride move packet layout");
 
-// The glider's script answers 655 (the shot with Riku) too, but only by moving the two players, who show it already.
 constexpr bool Shown(std::uint32_t command) { return command == 617 || command == 618; }
+
+// The laser moves its player and Riku, fires, and empties the gauge that everybody shares. Each player's runs in that player's own
+// game; the others are only told, and offer none until it is over. A second one lost the glow it fires from with the gauge: crash.
+constexpr std::uint32_t kLaser = 655;
+constexpr std::uint64_t kLaserMs = 6000;  // from the press to the empty gauge: 4 s
+std::uint64_t g_laserUntil = 0;
 
 // Frames of ours that can still wait for the other glider: a room that is just starting.
 constexpr int kPatience = 30;
@@ -46,7 +51,8 @@ std::uintptr_t CopyOf(unsigned player) {
 }  // namespace
 
 void RideMovesOurs(std::uintptr_t ride, std::uint32_t command) {
-    if (!Shown(command) || !RideTwinIsOurs(ride)) return;
+    if ((!Shown(command) && command != kLaser) || !RideTwinIsOurs(ride)) return;
+    if (command == kLaser) g_laserUntil = GetTickCount64() + kLaserMs;
     const Packet pkt {kTag, NetLinkBuild(), static_cast<std::uint16_t>(command), 0};
     ReliableBroadcast("ride move", &pkt, sizeof(pkt));
 }
@@ -56,9 +62,16 @@ void RideMovesOnPacket(const char* buf, int n) {
     if (n != static_cast<int>(sizeof(pkt))) return;
     std::memcpy(&pkt, buf, sizeof(pkt));
     const unsigned sender = NetLinkReceivePlayerId();
-    if (pkt.build != NetLinkBuild() || !Shown(pkt.command) || sender >= kPartyPlayerCount || sender == NetLinkPlayerId()) return;
+    if (pkt.build != NetLinkBuild() || sender >= kPartyPlayerCount || sender == NetLinkPlayerId()) return;
+    if (pkt.command == kLaser) {
+        g_laserUntil = GetTickCount64() + kLaserMs;
+        LogLine("rides: player %u fires the laser: no other one until the gauge is empty", sender + 1);
+    }
+    if (!Shown(pkt.command)) return;
     g_waiting[sender] = {pkt.command, kPatience};
 }
+
+bool RideMovesHoldLaser(std::uintptr_t ride) { return RideTwinRiderOf(ride) || GetTickCount64() < g_laserUntil; }
 
 void RideMovesFrame() {
     for (unsigned p = 0; p < kPartyPlayerCount; ++p) {

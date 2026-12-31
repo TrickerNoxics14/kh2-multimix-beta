@@ -112,7 +112,8 @@ def beta_removed(rel):
     his voice banks), dual-wield Roxas (P_CX500* and the Keyblades W_EX010_RX*, which only he plays), KKD over SS (W_EX010_30*, its
     picture), the Sephiroth rematch's files, the whole data files 00objentry.bin / 03system.bin / 07localset.bin and the five
     msg/<lang>/sys.bar (the patched copies: the beta uses the game's own, see tools/beta_removed_files.py) and Endless Void (its
-    rows live in those tables). Roxas (P_CX100), the KH3 clothes (P_CX200) and the KH1 clothes (P_CX300) stay."""
+    rows live in those tables), and the one-Keyblade Roxas's own moves (P_CX100.mset, P_CX100_KEY.mset). His look (P_CX100),
+    the KH3 clothes (P_CX200) and the KH1 clothes (P_CX300) stay."""
     return beta_removed_files.beta_removed(rel)
 
 
@@ -165,6 +166,8 @@ def parse_mod_yml(text):
         if not m:
             raise ValueError(f"mod.yml: line is not '{key}: \"...\"': {line[:80]!r}")
         scalars[key] = _unquote(m.group(1))
+    if lines[0] == "game: kh2":  # the public repo's has it (make_beta_repo.py)
+        lines.pop(0)
     if lines.pop(0) != "assets:":
         raise ValueError("mod.yml: 'assets:' expected")
     assets = []

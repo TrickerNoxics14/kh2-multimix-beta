@@ -1,5 +1,5 @@
 #pragma once
-// Name tags (optional): each other player's name above their Sora, in that player's color, drawn with the game's own text
+// Name tags (optional): each other player's name above their Sora, in that player's color, drawn on a small bar (name_tag_bars.cpp) with the game's own text
 // routine. NAME_TAGS in kh2coop_player.ini (0 = off, 1 = on, empty = kNameTagsDefault), each player decides for their own
 // screen. See name_tags.cpp.
 
@@ -7,11 +7,7 @@
 
 namespace kh2coop {
 
-#ifdef KH2COOP_BETA
 constexpr int kNameTagsDefault = 1;  // new players tell each other apart at once
-#else
-constexpr int kNameTagsDefault = 0;
-#endif
 
 void NameTagsInit();                              // from the world sync init
 void NameTagsFrame();                             // each co-op frame (game thread)

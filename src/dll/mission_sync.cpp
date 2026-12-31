@@ -287,6 +287,12 @@ void Poke(uptr addr, T v) {
     *reinterpret_cast<volatile T*>(addr) = v;
 }
 
+// The running script belongs to an actor (a mission's own script belongs to none).
+bool ActorScriptRuns() {
+    const uptr thread = Peek<uptr>(GameBase() + ::kh2coop::offsets::kScriptThread);
+    return thread && Peek<uptr>(thread + 0x60) != 0;
+}
+
 uptr LiveMission() { return Peek<uptr>(GameBase() + rva::kMission); }
 
 Spot CurrentSpot() {
@@ -1444,6 +1450,13 @@ bool MissionShareRunHere() {
 
 bool MissionShareHolds(int table, int index, const std::uint64_t* args) {
     if (!syncEnabled) return false;
+    const bool followsHost = !isHost && friendSide.havePkt &&
+                             mission_rules::HostKeepsRun(static_cast<u32>(GetTickCount64() - friendSide.pktAt));
+    if (mission_rules::LeavesControlsOff(followsHost, table, index, ActorScriptRuns())) {
+        LogLine("mission sync: this mission keeps the controls off after its first scene, until its boss's own scene ends: "
+            "that scene runs in the host's game, so here the controls come back at once");
+        return true;
+    }
     if (table == 4 && IsCounterCall(index) && bestSide.hash != 0) {
         // score-attack: counter calls run in every game (each player's own run)
         const int slot = ScriptAsInt(args[0]);

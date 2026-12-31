@@ -1723,8 +1723,11 @@ void EnemyReplayOnStatePacket(const char* buf, int n) {
         p.senderMs = head.senderMs;
         p.arrived = now;
         std::memcpy(&p.st, buf + sizeof(StatesHeader) + i * sizeof(WireState), sizeof(WireState));
-        if (!replay_rules::CleanVector(p.st.vec)) {
-            ++rx.refused;
+        float sent[4];
+        std::memcpy(sent, p.st.vec, sizeof sent);
+        if (!replay_rules::CleanVector(p.st.vec, p.st.kind != kStFxColor)) {
+            if (++rx.refused <= 5)
+                LogLine("world mirror: a state of the host's is left out: kind %u, %g %g %g %g", p.st.kind, sent[0], sent[1], sent[2], sent[3]);
             continue;
         }
         rx.pendTail = (rx.pendTail + 1) % kPendingLen;

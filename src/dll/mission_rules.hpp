@@ -53,6 +53,14 @@ constexpr std::int32_t ClockStart(bool countsDown, std::int32_t start, std::int3
     return countsDown ? start + gap : start - gap;
 }
 
+// Marluxia's mission keeps the controls and the HUD off after its first scene (trap_event_continue_control_off), because he
+// starts a scene of his own right then and the end of that one gives them back. He thinks in the host's game only, so in a
+// friend's game that scene never comes: they stood there without controls or HUD until the fight was over. A friend's game
+// leaves the call out. Luxord makes the same call from his own script, together with the one that undoes it: that one stays.
+constexpr bool LeavesControlsOff(bool followsHost, int table, int index, bool actorScript) {
+    return followsHost && table == 4 && index == 56 && !actorScript;
+}
+
 // Is this mission a run that a newcomer must not fall into? Its clock runs (state 2), or a count or gauge is above 0. The
 // prologue's first room has a mission that only waits until the players walk off: nobody has to wait outside for that.
 inline bool IsRun(std::int32_t clockState, const std::uint32_t (&numbers)[6]) {

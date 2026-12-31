@@ -1563,6 +1563,8 @@ void RegisterNewlyBorn(std::uintptr_t actor, const char* whyText) {
     g_spawnedCopies[g_spawnedCopiesNext++ % 32] = made;
 }
 
+void KillOwnEnemy(OwnEnemy& le, const char* whyText, bool death);
+
 // True while the actor's brain should wait: it was born as a copy (an enemy or a field object), nothing is bound to
 // it yet, and the wait has not run out.
 bool IsStillSpawning(std::uintptr_t actor) {
@@ -1575,6 +1577,14 @@ bool IsStillSpawning(std::uintptr_t actor) {
             return false;
         }
         if (g_frameNo - entry.bornFrame <= kSpawnedCopyWait) return true;
+        // The Lingering Will's shot (B_EX430): our copy of him plays the move and fires one too, besides the one that stands for
+        // the host's. Its brain flies it at our Sora from the place under the floor where it was put away.
+        constexpr std::uint32_t kWillShot = 0x9FD;
+        OwnEnemy* spare = entry.objectId == kWillShot ? OwnEnemyFor(actor) : nullptr;
+        if (spare && !spare->boundNet) {
+            if (!spare->killDone && !spare->killQueued) KillOwnEnemy(*spare, "extra; the host's shot has a copy of its own", false);
+            return true;
+        }
         if (++g_spawnedCopyLate <= 20)
             LogLine("world: our %s (%s) has nothing of the host's bound to it after 1 s: its brain turns on",
                 ModelNameForObjectId(entry.objectId), entry.whyText);
