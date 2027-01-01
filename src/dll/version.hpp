@@ -4,7 +4,7 @@
 namespace kh2coop {
 
 #ifdef KH2COOP_BETA
-inline constexpr char kModVersion[] = "Beta 3.1";
+inline constexpr char kModVersion[] = "Beta 3.3";
 #else
 inline constexpr char kModVersion[] = "v2026.12.24";
 #endif

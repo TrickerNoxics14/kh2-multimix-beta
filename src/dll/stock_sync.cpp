@@ -26,7 +26,8 @@
 //     every game takes on its own (a story item, a Torn Page) and, at a friend's join, the host's items its record started
 //     with that own_gear.cpp hands back; those calls are measured (the table before and after) and left out. A host's
 //     item the friend keeps wearing is a loan: when it comes back to the stock later it is absorbed, not sent.
-//   - A load (the save appears, or more than 40 counts change in one frame: a Game Over reload, a new save) starts over:
+//   - A load (the save appears, more than 40 counts change in one frame, a spell's level drops or the stock is empty at
+//     once: a Game Over reload, a new save) starts over:
 //     the host takes a new epoch, a friend drops its unacked changes and waits for the host's next snapshot.
 // Puzzle pieces (Jiminy's Journal; when any player collects a golden crown in the field, every player gets that piece):
 // one bit each at save+0x24A0 (jigsaw_merge.hpp), add-only, the same road as the key items. A friend's new bit goes to the
@@ -95,7 +96,7 @@ constexpr std::uint8_t kMenuMagicListBytes[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x
 constexpr std::uintptr_t kMenuBuild = 0x3F29E0;      // the menu's build: checked, so the two above are this build's
 constexpr std::uint8_t kMenuBuildBytes[] = {0x40, 0x57, 0x48, 0x83, 0xEC, 0x40, 0x48, 0x8B,
                                             0x91, 0xD8, 0x0B, 0x00, 0x00, 0x48, 0x8B, 0xF9};
-constexpr std::uint16_t kSpellCells[] = {20, 21, 22, 23, 79, 80};  // Fire, Blizzard, Thunder, Cure, Magnet, Reflect
+using stock_defer::kSpellCells;
 struct FormBit {
     std::uint16_t bit;
     const char* name;
@@ -516,6 +517,13 @@ void HostReport(unsigned player, unsigned slot, unsigned cell, unsigned back, st
             cell, slot == kNoSlot ? -1 : static_cast<int>(slot), seq);
 }
 
+// A friend with an older version sends another save's stock as uses.
+bool TakesASpell(const Txn& x) {
+    for (unsigned k = 0; k < x.n && k < kMaxEntries; ++k)
+        if (stock_defer::IsSpellCell(x.e[k].cell) && x.e[k].delta < 0) return true;
+    return false;
+}
+
 void HostApplyQueued(bool saving = false) {
     const bool calmNow = g_toApplyCount != 0 && (saving || Calm());
     HostDeferWatch(g_toApplyCount != 0, calmNow);
@@ -534,6 +542,12 @@ void HostApplyQueued(bool saving = false) {
             continue;
         }
         if (x.seq != g_ack[x.from] + 1) continue;  // out of order: its sender resends
+        if (TakesASpell(x)) {
+            g_ack[x.from] = x.seq;
+            LogLine("stock sync: P%u's change %u would take a spell from the party (another save's stock): left out", x.from + 1u,
+                x.seq);
+            continue;
+        }
         stock_swap::Refused refused[stock_swap::kSlots];
         unsigned n = x.n < kMaxEntries ? x.n : kMaxEntries;
         for (unsigned k = 0; k < n; ++k) {  // a cell the party doesn't share is no trade to settle
@@ -629,6 +643,7 @@ void HostFrame() {
     if (g_hostHavePrev)
         for (unsigned c = 0; c < kCells; ++c) moved += t[c] != g_hostPrev[c];
     if (moved > kMaxEntries && g_rev > 0) HostNewEpoch("many counts changed at once (a load)");
+    else if (moved && g_rev > 0 && stock_defer::AnotherSave(g_hostPrev, t, kCells)) HostNewEpoch("another save's stock (a load)");
     else if (g_hostHavePrev && g_rev > 0) {
         // A reload that moves few counts does not start a new epoch above, but friends re-offer their own bits once per epoch
         // only (round 3). Puzzle pieces are add-only (the game never clears one outside a load): any piece lost since our last
@@ -944,6 +959,10 @@ void FriendFrame() {
     unsigned jigN = 0, jigFresh = 0;
     g_jig.Poll(Jigsaw(), jigOut, n < kMaxEntries ? kMaxEntries - n : 0, jigN, jigFresh, g_pendingCount == 0);
     for (unsigned i = 0; i < jigN; ++i) x.e[n++] = {jigOut[i], 1};
+    if (moved && moved <= kMaxEntries && stock_defer::AnotherSave(g_lastKnown, t, kCells)) {
+        FriendRebase("another save's stock (a load)");
+        return;
+    }
     if (moved > kMaxEntries || newBits > 16 || JigsawLooksLikeLoad(jigFresh)) {
         FriendRebase(moved > kMaxEntries ? "many counts changed at once (a load)" :
                      newBits > 16 ? "many key items changed at once (a load)" : "many puzzle pieces changed at once (a load)");

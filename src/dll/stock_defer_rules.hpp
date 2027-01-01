@@ -25,6 +25,25 @@ enum : std::uint32_t {
 constexpr std::uint16_t kShownEntry = 0x2000;
 constexpr bool EntryOnCell(std::uint16_t entry, unsigned cell) { return entry == cell || entry == (kShownEntry | cell); }
 
+// The spells' levels sit in the stock like items. A level only rises in play, and no use takes the last of two kinds at once:
+// a lower level, or a stock of several kinds that is empty now, is another save's, however few counts an early save has.
+constexpr std::uint16_t kSpellCells[] = {20, 21, 22, 23, 79, 80};  // Fire, Blizzard, Thunder, Cure, Magnet, Reflect
+constexpr bool IsSpellCell(unsigned cell) {
+    for (const std::uint16_t c : kSpellCells)
+        if (c == cell) return true;
+    return false;
+}
+inline bool AnotherSave(const std::uint8_t* before, const std::uint8_t* now, unsigned cells) {
+    unsigned had = 0;
+    bool has = false;
+    for (unsigned c = 0; c < cells; ++c) {
+        if (IsSpellCell(c) && now[c] < before[c]) return true;
+        had += before[c] != 0;
+        has |= now[c] != 0;
+    }
+    return had > 1 && !has;
+}
+
 // The terms of Calm() that are false (0 = calm).
 inline std::uint32_t WaitMask(bool saveLoaded, bool roomReady, bool playerPresent, std::uint8_t menuByte, std::uint32_t frozenGroups,
                               std::uint32_t sceneState) {

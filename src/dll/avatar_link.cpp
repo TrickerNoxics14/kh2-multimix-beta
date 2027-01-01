@@ -1969,6 +1969,8 @@ constexpr std::uint32_t kRxDebug = 0x4432484B;            // "KH2D": test comman
 constexpr std::uint32_t kRxClaim = 0x4532484B;            // "KH2E": the friend hit one of our enemies
 constexpr std::uint32_t kRxParts = 0x6832484B;            // "KH2h": the host's part-boss part HPs
 constexpr std::uint32_t kRxScriptCalls = 0x5632484B;      // "KH2V": the host's enemy script calls
+constexpr std::uint32_t kRxScriptCallsCopy = 0x3232484B;  // "KH22": the same calls again, on the reliable link
+constexpr std::uint32_t kRxRunningEffects = 0x3D32484B;   // "KH2=": the effects that run at the host, after a gap
 constexpr std::uint32_t kRxStates = 0x5932484B;           // "KH2Y": the host's effect and rotation states
 constexpr std::uint32_t kRxMotion = 0x4D32484B;           // "KH2M": Limit / spell / reaction-command motion
 constexpr std::uint32_t kRxReaction = 0x4332484B;         // "KH2C": reaction command offered / used
@@ -2476,6 +2478,8 @@ void DispatchPacket(char* buf, int n, const sockaddr_in& from, std::uint32_t mag
         case kRxParts: HostWorldOnParts(buf, n); break;
         case kRxEntityMade: HostWorldOnEntityMade(buf, n); break;
         case kRxScriptCalls: EnemyReplayOnPacket(buf, n); break;
+        case kRxScriptCallsCopy: EnemyReplayOnCopy(buf, n); break;
+        case kRxRunningEffects: EnemyReplayOnRunning(buf, n); break;
         case kRxStates: EnemyReplayOnStatePacket(buf, n); break;
         case kRxMotion: MoveEchoOnPacket(buf, n); break;
         case kRxReaction: CommandShareOnPacket(buf, n); break;

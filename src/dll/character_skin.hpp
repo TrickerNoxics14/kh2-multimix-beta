@@ -7,7 +7,7 @@ std::uint32_t CharacterSkinObject(std::uint32_t object,bool peer);
 std::uint32_t CharacterSkinObjectForPlayer(std::uint32_t object,unsigned playerId);
 // The base body of a character of characters.inc, whoever wears it (Sora's when its files are missing).
 std::uint32_t CharacterLookObject(unsigned character);
-bool CharacterModelLoaded(std::uint32_t object);  // its model file is in the game's file list, read
+bool CharacterModelHeld(std::uint32_t object);  // its model file is read and stays: a group of the game's file list holds it
 // The main pause page builds another player's card (party_menu.cpp SetCard): a menu model of his look's object is
 // built as it is (not as our own look) when its model file is loaded (his copy's in the room), else as before.
 void CharacterSkinRemoteCard(bool on);

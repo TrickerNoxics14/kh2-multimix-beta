@@ -38,6 +38,7 @@
 #include "shared_move.hpp"
 #include "watch.hpp"
 #include "world_census.hpp"
+#include "world_mirror.hpp"
 #include "world_sync.hpp"
 #include "offsets.hpp"
 
@@ -514,6 +515,13 @@ Addr s_gripBoss = 0;
 int s_gripPlayer = -1;
 Word s_gripLines = 0;
 
+// Roxas's thirteen light balls hang on him: when he turns to another player they are flung round with him. The lights of
+// effect 70 come just before them. He picks his player between two swings, when one wave is over and the next is not out yet.
+constexpr Qword kRoxasSwingMs = 1500;
+bool RoxasBallsOut(Addr boss, const char* model) {
+    return std::strcmp(model, "B_EX390") == 0 && (EnemyReplayRunsOne(boss, 1, 13, kRoxasSwingMs) || EnemyReplayRunsOne(boss, 70, 70, kRoxasSwingMs));
+}
+
 // Host: id of the player this boss should treat as "the player". It is the nearest one
 // that is standing, kept for a while so the boss does not flip back and forth.
 int BossChoice(Addr boss, const char* model) {
@@ -555,6 +563,7 @@ int BossChoice(Addr boss, const char* model) {
         }
         lock->playerId = captive;
         lock->lockedAt = now;
+        lock->awaySince = 0;
         return captive;
     }
     if (boss == s_gripBoss) s_gripBoss = 0;  // it let go: the next grab is news again
@@ -596,15 +605,23 @@ int BossChoice(Addr boss, const char* model) {
         LogLine("aggro: boss %s goes for the nearest player: %s (%.0f away)", model, NameOfPlayer(chosen), bestGap);
         return chosen;
     }
-    if (chosen == lock->playerId) return chosen;
+    if (chosen == lock->playerId) {
+        lock->awaySince = 0;
+        return chosen;
+    }
     if (curIdx >= 0 && (CommandShareBusy(boss) || GrabShareScopeBusy(boss))) return lock->playerId;
     const bool curMissing = curIdx < 0;
     const bool pushed = curMissing || (s_leaveDowned && roster[curIdx].down && !roster[bestIdx].down);
     const bool clearlyCloser = curMissing || (bestGap + kBossSwitchGap < DrawnGap(boss, roster[curIdx].actor));
     if (!pushed) {
-        if (!clearlyCloser) return lock->playerId;
+        if (!clearlyCloser) {
+            lock->awaySince = 0;
+            return lock->playerId;
+        }
         if (now - lock->lockedAt < kBossStickMs) return lock->playerId;
+        if (boss_lock::WaitsForShots(*lock, now, RoxasBallsOut(boss, model))) return lock->playerId;
     }
+    lock->awaySince = 0;
     lock->playerId = chosen;
     lock->lockedAt = now;
     if (s_bossRepicks++ < 60) {
@@ -1353,11 +1370,15 @@ void ThreatBossActedOn(std::uintptr_t boss, std::uintptr_t player, const char* w
         lock->playerId = victim;
         lock->lockedAt = now;
         lock->stickUntil = 0;
+    } else if (isNews && std::strcmp(what, "struck") == 0 && RoxasBallsOut(boss, model)) {
+        if (++s_bossStrikeHolds <= 60) LogLine("aggro: boss %s %s %s with his balls out: stays with %s", model, what, NameOfPlayer(victim), NameOfPlayer(lock->playerId));
+        return;    // a blow that caught somebody else on its way
     } else if (isNews) {
         lock->playerId = victim;
         lock->lockedAt = now;
     }
     lock->stickUntil = now + kBossStrikeStickMs;
+    lock->awaySince = 0;
     if (!isNews && s_bossStrikeHolds >= 20) return;
     ++s_bossStrikeHolds;
     if (s_bossStrikeHolds > 60) return;

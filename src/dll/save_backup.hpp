@@ -82,9 +82,28 @@ inline State CheckBytes(const std::uint8_t* data, std::size_t size, std::uint32_
     return State::Broken;
 }
 
+// A virus scanner holds a file for a moment after it was written: `does` is tried for up to 0.3 s. False: GetLastError says why.
+template <class F>
+bool WhenLetGo(F does) {
+    for (int tries = 0;; ++tries) {
+        if (does()) return true;
+        const DWORD error = GetLastError();
+        if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) || tries == 10) return false;
+        Sleep(30);
+    }
+}
+
+inline HANDLE Open(const std::string& file, DWORD access, DWORD share, DWORD how) {
+    HANDLE h = INVALID_HANDLE_VALUE;
+    WhenLetGo([&] {
+        h = CreateFileA(file.c_str(), access, share, nullptr, how, FILE_ATTRIBUTE_NORMAL, nullptr);
+        return h != INVALID_HANDLE_VALUE;
+    });
+    return h;
+}
+
 inline State Check(const std::string& file, std::uint32_t saveBytes) {
-    const HANDLE h = CreateFileA(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const HANDLE h = Open(file, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING);
     if (h == INVALID_HANDLE_VALUE) {
         const DWORD error = GetLastError();
         return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? State::Missing : State::Blocked;
@@ -105,23 +124,21 @@ inline State Check(const std::string& file, std::uint32_t saveBytes) {
 
 inline bool There(const std::string& file) { return GetFileAttributesA(file.c_str()) != INVALID_FILE_ATTRIBUTES; }
 
-// A rename over `to`. A virus scanner holds a file for a moment after it was written: tried for up to 0.3 s.
+// A rename over `to`.
 inline bool Move(const std::string& from, const std::string& to) {
-    for (int tries = 0;; ++tries) {
-        if (MoveFileExA(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
-        const DWORD error = GetLastError();
-        if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) || tries == 10) return false;
-        Sleep(30);
-    }
+    return WhenLetGo([&] { return MoveFileExA(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING) != 0; });
 }
 
 // An empty FILE.new, made before the game writes: its writer crashes on a file it can't open and on a full disk. 0, or the
 // error that says why nothing can be saved.
 inline DWORD MakeNew(const std::string& file, std::uint64_t bytes) {
     const std::string fresh = file + kNew;
-    const HANDLE h = CreateFileA(fresh.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return GetLastError();
-    CloseHandle(h);
+    // Twice: a scanner may take the new file as soon as it is closed, and the game's writer opens it next.
+    for (const DWORD how : {CREATE_ALWAYS, OPEN_EXISTING}) {
+        const HANDLE h = Open(fresh, GENERIC_WRITE, 0, how);
+        if (h == INVALID_HANDLE_VALUE) return GetLastError();
+        CloseHandle(h);
+    }
     ULARGE_INTEGER room{};
     const std::string folder = file.substr(0, file.find_last_of("\\/") + 1);
     if (GetDiskFreeSpaceExA(folder.c_str(), &room, nullptr, nullptr) && room.QuadPart < bytes) return ERROR_DISK_FULL;

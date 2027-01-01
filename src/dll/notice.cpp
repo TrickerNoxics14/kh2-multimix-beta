@@ -43,6 +43,7 @@ struct Place {
 constexpr Place kTopCentre{256, 26}, kBesideHeading{374, 6}, kUnderDialog{330, 362};
 constexpr std::uint32_t kText = 0x80F0F0F0, kEdge = 0x80100808;
 constexpr unsigned kFreshMs = 300;  // drawn this recently: it is on the screen
+constexpr std::uintptr_t kSceneType = 0x9006B4;  // u32: 1 a field room or the World Map
 constexpr std::uint8_t kNoMenu = 0xFF, kSmallMenu = 8;  // the open menu's number; the small one: a pause, a vote
 
 ScreenTextLine g_lines[kLines];
@@ -76,9 +77,17 @@ void Make(const wchar_t* text) {
     }
 }
 
+// The World Map shows the route or the world at the top right, and nothing at the bottom beside the two commands.
+bool OnWorldMap() {
+    const std::uintptr_t exe = GameBase();
+    return *reinterpret_cast<const volatile std::uint8_t*>(exe + offsets::kNow) == 0x0F &&
+           *reinterpret_cast<const volatile std::uint32_t*>(exe + kSceneType) == 1 &&
+           *reinterpret_cast<const volatile std::uintptr_t*>(exe + offsets::kListHead) >= 0x10000;
+}
+
 Place PlaceOn(std::uint8_t menu) {
     if ((menu != kNoMenu && menu != kSmallMenu) || LobbyPageInFront()) return kBesideHeading;
-    return NativeConfigTitleActive() ? kUnderDialog : kTopCentre;
+    return NativeConfigTitleActive() || OnWorldMap() ? kUnderDialog : kTopCentre;
 }
 
 }  // namespace

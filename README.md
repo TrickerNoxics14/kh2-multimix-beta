@@ -8,7 +8,7 @@ Needs KINGDOM HEARTS HD 1.5+2.5 ReMIX on Steam, on Windows. Epic Games does not 
 
 ## Install with a mod manager
 
-This repository is also the mod itself (Beta 3.1), so OpenKH Mods Manager can take it straight from here.
+This repository is also the mod itself (Beta 3.3), so OpenKH Mods Manager can take it straight from here.
 
 1. Set up [OpenKH Mods Manager](https://github.com/OpenKH/OpenKh) for KH2 with Panacea.
 2. Choose Install a new mod, type `TrickerNoxics14/kh2-multimix-beta` and install it. It is about 130 MB.

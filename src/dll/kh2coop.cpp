@@ -157,6 +157,8 @@
 #include "sync_probe.hpp"
 #include "file_heap.hpp"
 #include "offsets.hpp"
+#include "pad_driver.hpp"
+#include "pad_driver_rules.hpp"
 
 #pragma comment(lib, "shell32.lib")  // SHGetFolderPathW
 
@@ -1107,10 +1109,31 @@ const volatile TestPads* TestPadsView() {
     return view;
 }
 
-// Shows the game only the assigned physical pad, presented as controller 0.
+// XInput's answer for the first pad; when it has no pad at all for good, the driver's.
+DWORD FirstPadState(XInputGetStateFn read, XINPUT_STATE* out) {
+    static const bool none = SettingInt("KH2COOP_DEBUG", 0) == 1 && SettingInt("KH2COOP_TEST_NO_XINPUT", 0) == 1;
+    static kh2coop::pad_driver::Gone gone;
+    static ULONGLONG nextLook = 0;    // asking for an empty slot takes long: once a second
+    static bool others = false;
+    const DWORD answer = none ? ERROR_DEVICE_NOT_CONNECTED : read(0, out);
+    const ULONGLONG now = GetTickCount64();
+    if (!gone.Lasts(answer != ERROR_SUCCESS, now)) return answer;
+    if (!none && now >= nextLook) {
+        nextLook = now + 1000;
+        others = false;
+        XINPUT_STATE other;
+        for (DWORD slot = 1; slot < XUSER_MAX_COUNT && !others; ++slot) others = read(slot, &other) == ERROR_SUCCESS;
+    }
+    return !others && kh2coop::PadDriverRead(out, none) ? ERROR_SUCCESS : answer;
+}
+
+// Shows the game only the assigned physical pad, presented as controller 0; with none assigned, all of them.
 DWORD WINAPI OnXInputGetState(DWORD userIndex, XINPUT_STATE* out) {
     InterlockedExchangeAdd(&g_xinputCallCount, 1);
+    if (g_padFilterSlot < 0 && g_padSetting == -1 && !g_keyboardSeat) return userIndex == 0 ? FirstPadState(g_origXInputGetState, out) : g_origXInputGetState(userIndex, out);
     if (userIndex != 0) return ERROR_DEVICE_NOT_CONNECTED;
+    if (g_padFilterSlot < 0) return ERROR_DEVICE_NOT_CONNECTED;
+    if (g_padFilterSlot == 0) return FirstPadState(g_origXInputGetState, out);
     const DWORD realSlot = static_cast<DWORD>(g_padFilterSlot);
     return g_origXInputGetState(realSlot, out);
 }
@@ -1578,6 +1601,10 @@ void EnableInputInterception() {
     const bool keyboardOnly = pad == -2;
     if (keyboardOnly) HideXInputPads();
     if (pad >= 0 && pad < static_cast<int>(XUSER_MAX_COUNT)) FilterToOnePad(pad);
+    if (const IMAGE_THUNK_DATA64* entry = pad == -1 ? FindImportSlot("XINPUT1_4.dll", nullptr, 2) : nullptr) {
+        g_origXInputGetState = reinterpret_cast<XInputGetStateFn>(entry->u1.Function);
+        RedirectImportEntry("XINPUT1_4.dll", nullptr, 2, reinterpret_cast<void*>(OnXInputGetState));
+    }
     g_dropDiPads = SettingInt("KH2COOP_XINPUT_ONLY", 0) == 1 || keyboardOnly;
     if (g_dropDiPads) {
         const bool hidden = InstallSteamInterfaceHooks();
@@ -1754,7 +1781,8 @@ void ChooseSlotSource(SlotSource& src) {
     // A physical pad is read unless a virtual pad is in charge (it can hand control back once its script goes idle).
     const bool readPhysical = !haveSocket || (g_testPadFallback && g_testPadAge >= 30);
     if (readPhysical && g_padFilterSlot >= 0) {
-        src.connected = PadRead(static_cast<DWORD>(g_padFilterSlot), &src.xinput) == ERROR_SUCCESS;
+        const DWORD slot = static_cast<DWORD>(g_padFilterSlot);
+        src.connected = (slot == 0 && !TestPadsView() ? FirstPadState(XInputGetState, &src.xinput) : PadRead(slot, &src.xinput)) == ERROR_SUCCESS;
     }
     src.virtualActive = haveSocket && g_testPadAge < 30;
 }

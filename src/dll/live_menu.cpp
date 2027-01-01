@@ -456,6 +456,8 @@ void LiveMenuFrame(bool coop) {
 
 bool LiveMenuRuns() { return g_runs; }
 
+bool LiveMenuStepping() { return g_stepping; }
+
 bool LiveMenuBehindScenes() { return g_on && PartyVoteEnabled(); }  // the votes close that menu when its scene ends
 
 bool LiveMenuInScene() { return g_inScene; }

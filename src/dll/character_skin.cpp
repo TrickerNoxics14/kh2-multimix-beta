@@ -344,14 +344,16 @@ using UiModel=void(__fastcall*)(void*,unsigned,std::uintptr_t);
 UiModel realUiModel=nullptr;
 bool remoteCard=false;  // the main page's card of another player is being built (CharacterSkinRemoteCard)
 // The object's model file (obj/<name>.mdlx) is loaded in any group (exe+0x3DFEB0's entry +8 is the name).
-bool ModelLoaded(unsigned id){
+constexpr int kDroppedGroup=10000;  // a dropped file's group is this much higher: still in memory, free for the next read
+bool ModelLoaded(unsigned id,bool held=false){
  const auto entry=reinterpret_cast<std::uintptr_t(__fastcall*)(unsigned)>(GameBase()+0x3DFEB0)(id);
  if(!entry)return false;
  char name[48];std::snprintf(name,sizeof(name),"obj/%.32s.mdlx",reinterpret_cast<const char*>(entry+8));
  auto next=reinterpret_cast<std::uintptr_t(__fastcall*)(std::uint32_t)>(GameBase()+0x4AD270);
  std::uintptr_t r=*reinterpret_cast<const std::uintptr_t*>(GameBase()+0x29F33C8);
  for(int n=0;r&&n<8192;++n){
-  if(*reinterpret_cast<const std::uint8_t*>(r+1)==3&&_stricmp(reinterpret_cast<const char*>(r+4),name)==0)return true;
+  if(*reinterpret_cast<const std::uint8_t*>(r+1)==3&&_stricmp(reinterpret_cast<const char*>(r+4),name)==0)
+   return !held||*reinterpret_cast<const int*>(r+0x48)<kDroppedGroup;
   const std::uint32_t h=*reinterpret_cast<const std::uint32_t*>(r+0x70);
   r=h?next(h):0;
  }
@@ -397,7 +399,7 @@ std::uint32_t CharacterSkinObject(std::uint32_t object,bool peer){
 }
 void CharacterSkinRemoteCard(bool on){remoteCard=on;}
 std::uint32_t CharacterLookObject(unsigned character){return ready?LookObject(character,kSoraBody):kSoraBody;}
-bool CharacterModelLoaded(std::uint32_t object){return ModelLoaded(object);}
+bool CharacterModelHeld(std::uint32_t object){return ModelLoaded(object,true);}
 std::uint32_t CharacterSkinObjectForPlayer(std::uint32_t object,unsigned playerId){
  if(!partyMode||playerId>=kPartyPlayerCount)return CharacterSkinObject(object,true);
  if(!ready)return object;

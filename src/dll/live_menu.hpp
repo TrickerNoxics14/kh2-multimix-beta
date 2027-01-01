@@ -9,6 +9,7 @@ namespace kh2coop {
 void LiveMenuInit();            // from ConnectionInit, with the other hooks
 void LiveMenuFrame(bool coop);  // first in the mod's frame: decides whether the field runs behind our menu this frame
 bool LiveMenuRuns();            // the field takes a step behind our menu this frame (false: no menu, or it waits)
+bool LiveMenuStepping();       // inside that step: what the game never does behind a menu can wait (limit_sync.cpp)
 bool LiveMenuOn();              // the same, a short wait (the menu's files load) counted as running
 bool LiveMenuBehindScenes();    // Start in a story scene opens the small menu and the scene plays on
 bool LiveMenuInScene();         // that menu is up now

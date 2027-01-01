@@ -235,6 +235,22 @@ bool ReliableBroadcast(const char* kind, const void* payload, int n) {
     return all;
 }
 
+int ReliableWaiting(int memberId) {
+    const int idx = IndexOf(memberId);
+    if (idx < 0 || g_peer[idx].peerNonce == 0) return -1;
+    if (idx != kPeerIndex && (static_cast<unsigned>(idx) == NetLinkPlayerId() || !(NetLinkPartyMask() & (1u << idx)))) return -1;
+    return g_peer[idx].snd.Pending();
+}
+
+std::uint64_t ReliableOldestAt(int memberId) { return ReliableWaiting(memberId) > 0 ? g_peer[IndexOf(memberId)].snd.OldestAt() : 0; }
+
+void ReliableBroadcastSpare(const char* kind, const void* payload, int n, int waiting) {
+    for (int id = 0; id < (NetLinkPartyOnline() ? 6 : 1); ++id) {
+        const int now = ReliableWaiting(id);
+        if (now >= 0 && now < waiting) ReliableSendNoted(kind, id, payload, n);
+    }
+}
+
 void ReliableFrame(std::uint64_t nowMs) {
     SelftestFrame(nowMs);
     const bool party = NetLinkPartyOnline();

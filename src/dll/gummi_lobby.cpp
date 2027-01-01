@@ -18,8 +18,10 @@
 // - When the host launches, the friend's game picks its first item at once (an injected confirm): both fly through the
 //   launch tunnel together. The host's skip of the tunnel (confirm) is played in the friend's game too; the friend
 //   can't skip alone.
-// A player who is not in the Gummi Menu (no "KH2g" state from them for 2 s) doesn't hold the others back: their Start
-// flies alone. Every game sends its state ("KH2g", 16 bytes) every 100 ms while in the Gummi Menu and at once on a
+// - A friend who went back to the World Map says so while the host is in the Gummi Menu: the host's item reads
+//   "Friend: On the Map", the first press only shows it can go without them ("Start"), the second one launches.
+// Any other player who is not in the Gummi Menu (no "KH2g" state from them for 2 s) doesn't hold the others back: their
+// Start flies alone. Every game sends its state ("KH2g", 16 bytes) every 100 ms while in the Gummi Menu and at once on a
 // change. The Gummi Menu picked on a mission's end screen works the same; it runs with co-op off, so this module's
 // frame, input and packets run whether co-op is on or not.
 //
@@ -47,9 +49,12 @@
 
 #include "avatar_link.hpp"
 #include "common.hpp"
+#include "diag_hud.hpp"
 #include "party_link.hpp"
 #include "party_save.hpp"
 #include "offsets.hpp"
+#include "scene_guard.hpp"
+#include "tips.hpp"
 
 namespace kh2coop {
 namespace {
@@ -104,7 +109,7 @@ constexpr unsigned kMaxPeers = kPartyPlayerCount;  // player ids 0..kMaxPeers-1 
 const char* const kScreens[] = {"top", "mission", "body", "tiny", "lastcheck", "factory", "fbody", "ftiny"};
 constexpr int kTop = 0, kMission = 1, kLastCheck = 4;
 constexpr std::uint8_t kNoScreen = 0xFF;
-constexpr std::uint8_t kBitList = 1, kBitReady = 2, kBitLaunched = 4, kBitPicked = 8;
+constexpr std::uint8_t kBitList = 1, kBitReady = 2, kBitLaunched = 4, kBitPicked = 8, kBitOnMap = 16;
 
 #pragma pack(push, 1)
 struct State {
@@ -265,11 +270,14 @@ bool ReadyWithUs(const Here& h, const State& s) {
 struct Others {
     int here = 0, ready = 0;
     unsigned one = 0;  // one of them (the only one in a two-player game)
+    int onMap = 0;     // went back to the World Map without us
 };
 
 Others CountOthers(const Here& h) {
     Others o;
     for (unsigned id = 0; id < kMaxPeers; ++id) {
+        const Peer& p = g_peers[id];
+        if (id != kHostId && p.at && GetTickCount64() - p.at < kFreshMs && p.s.screen == kNoScreen && (p.s.bits & kBitOnMap)) ++o.onMap;
         if (id == kHostId || !PeerHere(id)) continue;
         ++o.here;
         o.one = id;
@@ -283,6 +291,8 @@ struct Mine {
     Here last;
     bool in = false;     // in the Gummi Menu at the last frame
     bool ready = false;  // friend: picked Ready
+    bool without = false;  // host: pressed Start once with a friend still on the World Map; the next press launches
+    std::uint8_t told = 0;  // friend on the World Map: 1 the host is in the Gummi Menu, 2 it flies
     std::uint8_t launches = 0, skips = 0;  // host: so far
     std::uint8_t seenLaunches = 0, seenSkips = 0;  // friend: the host's, acted on (or from before)
     ULONGLONG skipAt = 0;                          // friend: the host's skip, waiting for our launch
@@ -354,12 +364,12 @@ void MissionText(unsigned level, unsigned ex, char* out, std::size_t size) {
     std::snprintf(out, size, "Mission %u%s", level, ex ? " EX" : "");
 }
 
-void Send(const Here& h) {
+void Send(const Here& h, std::uint8_t more = 0) {
     State s {};
     s.magic = kMagic;
     s.screen = h.screen < 0 ? kNoScreen : static_cast<std::uint8_t>(h.screen);
     s.bits = static_cast<std::uint8_t>((h.list ? kBitList : 0) | (h.launched ? kBitLaunched : 0) |
-                                       (h.picked ? kBitPicked : 0) | (!g_host && g_me.ready && h.list ? kBitReady : 0));
+                                       (h.picked ? kBitPicked : 0) | (!g_host && g_me.ready && h.list ? kBitReady : 0) | more);
     s.level = static_cast<std::uint8_t>(h.level);
     s.ex = h.ex;
     s.route = h.route;
@@ -379,7 +389,12 @@ void Label(const Here& h, char* out, std::size_t size) {
     char mission[24];
     if (g_host) {
         const Others o = CountOthers(h);
-        if (o.ready == o.here) return;
+        if (o.ready == o.here) {
+            if (!o.onMap || g_me.without) return;
+            if (NetLinkPlayerCount() > 2) std::snprintf(out, size, "On the Map: %d", o.onMap);
+            else std::snprintf(out, size, "%s: On the Map", Name(10));
+            return;
+        }
         if (o.here > 1) {
             std::snprintf(out, size, "Ready %d/%d", o.ready, o.here);
             return;
@@ -491,6 +506,11 @@ bool Hold(const Here& h) {
                 LogLine("gummi ready: Start held back (%d of %d ready)", o.ready, o.here);
                 return true;
             }
+            if (o.onMap && !g_me.without) {
+                g_me.without = true;
+                LogLine("gummi ready: Start held back once (%d on the World Map)", o.onMap);
+                return true;
+            }
         }
         if (tunnel && CountOthers(h).here) {
             ++g_me.skips;
@@ -513,6 +533,7 @@ bool Hold(const Here& h) {
 }
 
 void HostFrame(const Here& h) {
+    if (!h.list && !h.launched) g_me.without = false;
     if (g_me.last.list && h.launched && !g_me.last.launched) {
         ++g_me.launches;
         const Others o = CountOthers(h);
@@ -536,6 +557,25 @@ bool FollowHostPick(const Here& h) {
     TakeHostPick(host);
     LogLine("gummi ready: the host's pick is Mission %u%s: ours follows", host.level, host.ex ? " EX" : "");
     return true;
+}
+
+// Friend on the World Map while the host is not: say where we are, and how it goes on.
+void FriendOnMap() {
+    bool map = false;
+    __try {
+        map = Get<std::uint8_t>(kNow) == kWorldMap && Get<std::uint32_t>(kScene) == 1 && Get<std::uintptr_t>(kListHead) >= 0x10000;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    const std::uint8_t host = !map ? 0 : PeerHere(kHostId) ? 1 : SceneGuardPeerInMission() ? 2 : 0;
+    if (host == 1) Send(Here {}, kBitOnMap);
+    if (!host) g_me.told = 0;
+    if (host && host != g_me.told &&
+        ShowTip(host == 1 ? L"The host is at this Gummi route. Press Proceed to fly along."
+                          : L"The host is flying. You go on together after the mission.",
+                GetTickCount64(), InfoPanelNotice)) {
+        g_me.told = host;
+        LogLine("gummi ready: we are on the World Map, the host is %s", host == 1 ? "in the Gummi Menu" : "in a mission");
+    }
 }
 
 void FriendFrame(const Here& h) {
@@ -634,6 +674,7 @@ void GummiLobbyFrame() {
             LogLine("gummi ready: out of the Gummi Menu");
         }
         g_me.last = h;
+        if (!g_host) FriendOnMap();
         return;
     }
     if (!g_me.in) {

@@ -32,6 +32,7 @@
 #include "limit_run.hpp"
 #include "limit_pick_rules.hpp"
 #include "limit_stage0.hpp"
+#include "live_menu.hpp"
 #include "room_shade_rules.hpp"
 #include "party_link.hpp"
 #include "puppet.hpp"
@@ -449,6 +450,9 @@ void __fastcall LimitFilesDetour() {
         if (logIt) LogLine("limit sync: our Limit files stay as they are while the other player's Limit runs");
         return;
     }
+    // The reload drops every file from group 5000 up, the menu's own (5100: its text, its models) with them. A menu that is
+    // just opening then reads a file that is gone. The game never reloads behind a menu: here it waits until ours is closed.
+    if (LiveMenuStepping()) return;
     if (FormLookLimitReloadWaits()) return;  // the copies' looks must leave before the reload's drop(5000)
     gOriginalLimitFiles();
 }

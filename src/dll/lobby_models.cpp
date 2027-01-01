@@ -8,7 +8,8 @@
 //   +0x28 of its table: a card gets an object's model (exe+0x3E63D0 from the file list, so the files must be in) and a
 //   motion of its set (0 stands; the pause menu walks on the spot, 139, exe+0x3065FB); exe+0x2FEF00 frees the models and lets the part go.
 // Files: exe+0x3E0460 (object with bit 29, group 5100, 0x1E) asks for them as the pause menu does, exe+0x39D460(0) starts the
-// reads. Both only while no read runs (exe+0x39DCC0). The group is dropped when the page closes.
+// reads. Both only while no read runs (exe+0x39DCC0). The group is dropped when the page closes: its files stay in memory, but
+// the next read may take their room. So a file that is there counts only while a group holds it (CharacterModelHeld).
 // A model's own data comes from the open menu's heap *(exe+0x9006D0), which the title has not: one of ours (exe+0x19C3A0
 // makes it in any buffer) stands there while a model is made or taken away.
 // The pose is ours (lobby_poses.hpp), given to the game as a motion of the "raw" kind: every bone's
@@ -312,6 +313,7 @@ bool LobbyModelsMake(int set, int player, int layer) {
         for (Actor& a : g_actors) a = {};
         g_set = set;
         g_open = true;
+        g_asked = false;
     }
     return true;
 }
@@ -352,7 +354,7 @@ void LobbyModelsStep(const LobbyModelPlace (&places)[kPartyPlayerCount]) {
             a.object = CharacterLookObject(at.look);
             a.state = Actor::kWaiting;
             a.since = now;
-            if (!CharacterModelLoaded(a.object)) g_asked = false;
+            if (!CharacterModelHeld(a.object)) g_asked = false;
         }
         a.who = at.who;
         if (a.state == Actor::kWaiting || a.leaving) ask = true;
@@ -363,7 +365,7 @@ void LobbyModelsStep(const LobbyModelPlace (&places)[kPartyPlayerCount]) {
         } else {
             for (int i = 0; i < static_cast<int>(kPartyPlayerCount); ++i) {
                 Actor& a = g_actors[i];
-                if (a.state != Actor::kWaiting || !CharacterModelLoaded(a.object)) continue;
+                if (a.state != Actor::kWaiting || !CharacterModelHeld(a.object)) continue;
                 a.state = Build(i, a) ? Actor::kStanding : Actor::kFailed;
                 a.fade = 0;
                 LogLine("lobby models: P%d's character %#x %s after %lu ms", i + 1, a.object, a.state == Actor::kStanding ? "stands" : "has no model to show", now - a.since);

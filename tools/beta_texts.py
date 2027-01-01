@@ -92,7 +92,21 @@ Remove: double-click Uninstall.cmd. The game is put back as it was. Your co-op s
 
 """
 
-COMMON = """New in Beta 3.1
+COMMON = """New in Beta 3.3
+---------------
+- Pressing Start could close the game while Donald and Goofy were with you. Fixed.
+
+New in Beta 3.2
+---------------
+- The shared bag: another save's bag in a friend's game can no longer empty it for the whole party, magic included.
+- Gummi missions: a friend who went back to the World Map waits at the gate and can still fly along with Proceed. The Host's
+  Start says so once before it leaves without them.
+- Lights and other effects of an enemy no longer stay in a friend's game for good after a bad moment of the connection.
+  Data Roxas's light balls did, for players 2 and 3.
+- Roxas no longer turns to another player while his light balls are out, which flung them round much too fast.
+- The lobby and Change Character no longer show still pictures instead of the characters when you open them again.
+
+New in Beta 3.1
 ---------------
 - Data Marluxia: friends can move again and see their HP, command menu and party.
 - The ship fight before the last Xemnas: the game no longer closes when two players fire the Megalaser at the same time.

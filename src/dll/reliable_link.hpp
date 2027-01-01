@@ -87,6 +87,11 @@ bool ReliableSendTo(int memberId, const void* payload, int n);
 // log line `reliable: <kind> to P<n> not queued (<why>)` and a Link DesyncNote; the caller still gets the bool to keep the
 // record pending where it can retry. ReliableBroadcast does that per present member and returns true when every one queued.
 bool ReliableSendNoted(const char* kind, int memberId, const void* payload, int n);
+// For what may be missed: skips a member with `waiting` or more unacked messages, so a member who answers nothing (a load) does
+// not push chests and story out of the queue.
+int ReliableWaiting(int memberId);                   // unacked messages for this member, -1 = not there
+std::uint64_t ReliableOldestAt(int memberId);        // since when the oldest of them waits, 0 = none
+void ReliableBroadcastSpare(const char* kind, const void* payload, int n, int waiting);
 bool ReliableBroadcast(const char* kind, const void* payload, int n);  // one reliable send per present member (none = true)
 void ReliableFrame(std::uint64_t nowMs);             // every frame, after the incoming datagrams: give-ups, resends, acks, stats
 std::uint32_t ReliableOwnNonce();                    // our random nonzero link nonce (new per session / restart)

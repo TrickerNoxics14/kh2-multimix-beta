@@ -62,6 +62,7 @@ constexpr std::uint32_t kWorldMapShip = 0x3A1;       // WM_CURSOR: our ship on t
 constexpr std::uintptr_t kOpenMenu = 0x7435D0;       // u8: 0xFF none, 0x08 the pause
 constexpr std::uintptr_t kPauseBlock = ::kh2coop::offsets::kPauseBlock;     // u32 pause blockers (link_menu.cpp): 1 on the map while a prompt (Land, Proceed) or the pause is up
 constexpr std::uint8_t kWorldMap = 0x0F;
+constexpr unsigned kPutBackFrames = 60;
 // The input record the collector fills: raw pad records of 0x44 bytes from +0x18; record 0 is the player's pad:
 // u16 buttons (PS2 layout), u8 right X, right Y, left X, left Y.
 constexpr std::uintptr_t kRawPad = 0x18;
@@ -284,11 +285,32 @@ bool SceneGuardRelayArmed() { return g_fr.armed; }
 
 // The World Map: the host's ship is its player actor (world 0x0F), and its position and heading already reach the
 // friend in the avatar packets. The friend's own ship is put where the host's is, turning the way it faces, every frame.
+// The host has no ship in the Gummi Menu or a mission and its place reads 0, 0, 0 there: a friend who comes back to the
+// map then waits where the host left it, at the gate, where Proceed takes it back in.
 void MapFollowFrame() {
+    static PeerPose left{};       // the host's ship when it was last on the map
+    static bool haveLeft = false;
+    static unsigned back = 0;  // frames our ship was put there (the game places it too when the map opens); then it is ours
     if (!CoopOn() || NetLinkIsHost()) return;
-    if (*reinterpret_cast<const volatile std::uint8_t*>(GameBase() + kNow) != kWorldMap) return;
+    if (*reinterpret_cast<const volatile std::uint8_t*>(GameBase() + kNow) != kWorldMap) {
+        haveLeft = false;
+        return;
+    }
     PeerPose peer{};
-    if (!NetLinkPeerNow(peer) || peer.world != kWorldMap) return;
+    const bool heard = NetLinkPeerNow(peer);
+    if (heard && peer.world != kWorldMap) return;
+    if (heard && (peer.pos[0] != 0 || peer.pos[1] != 0 || peer.pos[2] != 0)) {
+        left = peer;
+        haveLeft = true;
+        back = kPutBackFrames;
+    } else if (!haveLeft) {
+        return;
+    } else {
+        const std::uintptr_t ship = *reinterpret_cast<const volatile std::uintptr_t*>(GameBase() + kListHead);
+        if (ship < 0x10000) back = 0;  // our own Gummi Menu or mission: put there again after it
+        else if (back >= kPutBackFrames) return;
+        peer = left;
+    }
     __try {
         const std::uintptr_t actor = *reinterpret_cast<const volatile std::uintptr_t*>(GameBase() + kListHead);
         if (actor < 0x10000) return;
@@ -300,6 +322,7 @@ void MapFollowFrame() {
         pos[1] = peer.pos[1];
         pos[2] = peer.pos[2];
         *reinterpret_cast<float*>(actor + kActorHeadingTo) = peer.angle;
+        if (back < kPutBackFrames) ++back;
         static bool logged = false;
         if (!logged) {
             logged = true;

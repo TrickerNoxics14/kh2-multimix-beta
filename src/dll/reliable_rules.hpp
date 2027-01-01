@@ -102,6 +102,11 @@ public:
     void SetHeld(bool held) { held_ = held; }
     bool Held() const { return held_; }
     int Pending() const { return count_; }
+    // When the oldest unacked message was pushed (first sent, if the queue was held); 0 = nothing waits.
+    std::uint64_t OldestAt() const {
+        const int o = OldestIdx();
+        return o < 0 ? 0 : e_[o].firstMs;
+    }
     // The payload slot the next Push may use without touching an unacked message's bytes: the entry it will take.
     std::uint16_t NextSlot() const {
         if (count_ >= kWindow) return e_[OldestIdx()].slot;

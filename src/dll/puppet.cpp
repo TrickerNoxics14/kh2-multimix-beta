@@ -148,6 +148,7 @@ constexpr std::uintptr_t kFnInReaction = 0x3D4880;       // (actor) -> in a hit 
 // How the body reacts to a hit (player class vtable entry +0xC8).
 constexpr std::uintptr_t kFnPlayerReaction = 0x3A73D0;   // player class vtable +0xC8: (class, actor, hit) -> exe+0x3D2FE0
 constexpr std::uintptr_t kFnStatusRemap = 0x3EE9B0;      // (status, hit, actor): the reaction hit+0x26 by our states
+constexpr std::uint8_t kReactionFlinch = 3, kReactionPull = 5;
 constexpr std::uintptr_t kFnReactionClass = 0x3CE980;    // (reaction) -> 1, 3 (flinch), 4 (knockback), ...
 constexpr std::uintptr_t kFnHudHurt[3] = {0x1688F0, 0x1688B0, 0x168930};  // (actor): class 3 / 4 / other, a HUD flag
 constexpr std::uintptr_t kFnHandleOf = 0x4AD240;         // (object) -> handle
@@ -2339,6 +2340,8 @@ void FillReplayHit(std::uint8_t* hit, std::uintptr_t sora, const QueuedReaction&
     hit[0x25] = static_cast<std::uint8_t>(pending.info & 0xFF);
     hit[0x26] = static_cast<std::uint8_t>((pending.info >> 8) & 0xFF);
     hit[0x27] = static_cast<std::uint8_t>((pending.info >> 16) & 0xFF);
+    // A pull (Magnet) goes toward the body that pulls, which a hit from another game has not (exe+0x40FBF0 faults): a flinch.
+    if (hit[0x26] == kReactionPull) hit[0x26] = hit[0x27] = kReactionFlinch;
     *reinterpret_cast<std::int32_t*>(hit + 0x28) = pending.damage;
 }
 

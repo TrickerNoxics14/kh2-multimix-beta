@@ -5,7 +5,8 @@
 //  * Host: the call thunks in world_census.cpp report every script call that alters an enemy's looks or
 //    behaviour (effects, visibility, collision, drops, lights, mission timers, attack strikes aimed at the
 //    friend's copy of Sora, vacuums, ...). Each call becomes one fixed-size event in a ring. Every frame a
-//    packet of waiting events goes out ("KH2V") and each event is repeated until it has left three times.
+//    packet of waiting events goes out ("KH2V") and each event is repeated until it has left three times. A copy goes
+//    on the reliable link ("KH22"), for when all three are lost; the friend plays them in order (replay_order_rules.hpp).
 //    Values that change continuously (an effect's position / scale / rotation / colour, an enemy's rotation)
 //    are sent as "state" entries ("KH2Y"): only the newest value per target, and each change goes out three times.
 //  * Friend: an enemy bound to a host enemy does not run its own brain (aggro.cpp asks HostWorldSkipsBrain).
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -34,10 +36,11 @@
 #include "party_players.hpp"
 #include "prize_guard.hpp"
 #include "prize_sync_rules.hpp"
-#include "peer_restart_rules.hpp"
 #include "puppet.hpp"
 #include "summon_sync.hpp"
+#include "reliable_link.hpp"
 #include "replay_call_rules.hpp"
+#include "replay_order_rules.hpp"
 #include "world_census.hpp"
 #include "world_mirror.hpp"
 #include "world_sync.hpp"
@@ -61,6 +64,9 @@ constexpr u16 kStatesRev = 1;
 // Script arguments that carry an object handle have this value in their upper 32 bits.
 constexpr u64 kHandleTag = static_cast<u64>(0x52444140) << 32;
 constexpr int kEventsPerPacket = 24;
+constexpr u32 kCopyTag = 0x3232484B;     // ASCII "KH22"
+constexpr int kEventsPerCopy = 20;
+constexpr u32 kRunningTag = 0x3D32484B;  // ASCII "KH2=": the effects that run at the host
 constexpr int kStatesPerPacket = 44;
 
 // ===== Game memory map (RVAs are relative to the exe base) ============================================
@@ -104,7 +110,7 @@ constexpr uptr kDropManagerPool = 0xBF8;         // manager: pool pointer
 constexpr uptr kDropPoolFreeSlots = 0x30;        // pool: i32, free places
 
 // Capacities of the rings and tables below.
-constexpr int kQueueLen = 128;
+constexpr int kQueueLen = 512;
 constexpr int kStateSlots = 128;
 constexpr int kFxSlots = 256;
 constexpr int kVacSlots = 16;
@@ -139,7 +145,7 @@ struct WireState {
     u32 key;
     u16 net;
     u16 inst;
-    u32 objectId;
+    u32 objectId;    // of an effect: the number of the call that started it (0 from an older build)
     float vec[4];
 };
 struct StatesHeader {
@@ -148,6 +154,28 @@ struct StatesHeader {
     u32 build;
     u32 senderMs;
     u8 count;
+};
+// The copy on the reliable link: the same calls, with the time they went out at.
+struct CopyHeader {
+    u32 tag;
+    u16 rev;
+    u32 build;
+    u32 senderMs;
+    u8 count;
+};
+struct CopyPacket {
+    CopyHeader head;
+    WireEvent items[kEventsPerCopy];
+};
+struct RunningPacket {
+    u32 tag;
+    u16 rev;
+    u32 build;
+    u32 seq;    // the newest call when it was written
+    u16 count;
+    struct {
+        u32 host, seq;    // the effect's handle there, the number of the call that started it
+    } effects[140];
 };
 struct EventsPacket {
     EventsHeader head;
@@ -164,6 +192,8 @@ static_assert(sizeof(EventsHeader) == 11, "EventsHeader must stay 11 bytes");
 static_assert(sizeof(WireState) == 29, "WireState must stay 29 bytes");
 static_assert(sizeof(StatesHeader) == 15, "StatesHeader must stay 15 bytes");
 static_assert(sizeof(EventsPacket) == 11 + 24 * 56, "EventsPacket size changed");
+static_assert(sizeof(RunningPacket) <= kReliableMaxInner, "the list of effects fits the reliable link");
+static_assert(sizeof(CopyPacket) <= kReliableMaxInner, "a copy fits the reliable link");
 static_assert(sizeof(StatesPacket) == 15 + 44 * 29, "StatesPacket size changed");
 
 // ===== Classifying script calls =======================================================================
@@ -218,6 +248,8 @@ struct QueuedEvent {
 struct StateSlot {
     WireState st;
     u8 left;  // sends still to do
+    u8 toldAtRest;    // times
+    u64 changedAt;
 };
 
 // Remembers the last call of a "toggle" family on an actor, so that identical repeats can be dropped.
@@ -239,10 +271,14 @@ struct OpenAttack {
 // An effect the host's scripts started: its handle there and ours for it (at the host the same one).
 struct WatchedEffect {
     u32 host, ours;
-    uptr part;
+    uptr part, owner;
     u64 started;
+    u32 seq;     // the number of the host's call that started it
+    int id;
+    bool over;   // host: its script has ended it, it only fades
     u8 checks;
     char label[40];
+    WireEvent start;    // host: the call that started it
 };
 
 struct SendSide {
@@ -264,6 +300,9 @@ struct SendSide {
         u32 room;
         u64 at;
     } belts[2];  // the last call 1/158 and 1/159
+    CopyPacket copy;    // filling up
+    u64 copySince;
+    u64 behindSince[6];    // this friend may have missed calls from then on; 0 = none
     u32 events, statesOut, strikes, repeats, vacuums;
 };
 
@@ -288,7 +327,19 @@ struct GroupMap {
 };
 
 struct RecvSide {
-    u32 lastSeq;
+    replay_order::Inbox<WireEvent> inbox;
+    RunningPacket running;    // waits for the calls before it; tag 0 = none
+    u64 runningAt;
+    WireState early[64];    // states of effects whose start isn't here yet
+    int earlyNext;
+    WireEvent missed[replay_order::kCopiesWaiting * kEventsPerCopy];    // starts that came too late: played after all when the host's list says the effect still runs
+    int missedNext;
+    int startedLate;    // for the log
+    struct {
+        u32 host, seq;
+    } ends[256];    // the last ends played: a start from before its end stays missed
+    int endsNext;
+    bool hostCopies;    // the host's build sends the copies: a missing call is worth waiting for
     PendingState pending[kPendingLen];
     int pendHead, pendTail;
     HeldEvent held[kHeldLen];
@@ -306,6 +357,7 @@ struct RecvSide {
 struct SharedSide {
     u32 frame;
     WatchedEffect effects[kFxSlots];
+    struct { uptr owner; u64 at; } lastStart[128];    // by the effect's number
     u32 effectsLost;  // running ones that had to give up their place
     u64 statsAt;
 };
@@ -502,6 +554,26 @@ void TellBeltsAgain(u64 now) {
     }
 }
 
+void SendCopy() {
+    if (tx.copy.head.count == 0) return;
+    CopyHeader& head = tx.copy.head;
+    head.tag = kCopyTag;
+    head.rev = kEventsRev;
+    head.build = NetLinkBuild();
+    const int size = static_cast<int>(sizeof(CopyHeader) + head.count * sizeof(WireEvent));
+    ReliableBroadcastSpare("enemy calls", &tx.copy, size, replay_order::kCopiesWaiting);
+    head.count = 0;
+}
+
+void AddToCopy(const WireEvent& e) {
+    if (tx.copy.head.count == 0) {
+        tx.copySince = GetTickCount64();
+        tx.copy.head.senderMs = NetLinkNowMs();
+    }
+    tx.copy.items[tx.copy.head.count++] = e;
+    if (tx.copy.head.count == kEventsPerCopy) SendCopy();
+}
+
 void SendQueuedEvents() {
     EventsPacket pk;
     pk.head.tag = kEventsTag;
@@ -527,14 +599,82 @@ void SendQueuedEvents() {
             }
         }
         pk.items[filled++] = out;
-        ++q.sends;
+        if (q.sends++ == 0) AddToCopy(out);
     }
+    int waiting = 0;
+    for (int id = 0; id < (NetLinkPartyOnline() ? 6 : 1); ++id) waiting = std::max(waiting, ReliableWaiting(id));
+    if (GetTickCount64() - tx.copySince >= replay_order::GatherMs(waiting)) SendCopy();
     if (filled == 0) return;
     pk.head.count = static_cast<u8>(filled);
     NetLinkSendRaw(&pk, static_cast<int>(sizeof(EventsHeader) + filled * sizeof(WireEvent)));
 }
 
+int HostFxSlot(u32 handle);
+bool StillRuns(const WatchedEffect& p);
+
+// The starts of the effects that began since then and still run, once more for this friend.
+void SendStartsAgain(int id, u64 since) {
+    CopyPacket pk;
+    pk.head.tag = kCopyTag;
+    pk.head.rev = kEventsRev;
+    pk.head.build = NetLinkBuild();
+    pk.head.senderMs = NetLinkNowMs();
+    pk.head.count = 0;
+    const auto send = [&] {
+        if (pk.head.count != 0) ReliableSendNoted("effects missed", id, &pk, static_cast<int>(sizeof(CopyHeader) + pk.head.count * sizeof(WireEvent)));
+        pk.head.count = 0;
+    };
+    for (const WatchedEffect& p : sh.effects) {
+        if (p.start.seq == 0 || p.started < since || p.over || !StillRuns(p) || !StillAlive(p.owner)) continue;
+        WireEvent e = p.start;
+        u16 inst = 0;
+        e.net = HostWorldNetIdOf(p.owner, &inst);
+        e.inst = inst;
+        if (e.net == 0 && GetTickCount64() - p.started < 200) continue;    // the call itself still waits for its enemy's number
+        pk.items[pk.head.count++] = e;
+        if (pk.head.count == kEventsPerCopy) send();
+    }
+    send();
+}
+
+// To a friend whose copies piled up and are answered or given up now: what runs. It lets go of the rest.
+void TellWhoWasBehind() {
+    const u64 now = GetTickCount64();
+    for (int id = 0; id < (NetLinkPartyOnline() ? 6 : 1); ++id) {
+        const int waiting = ReliableWaiting(id);
+        const u64 oldest = ReliableOldestAt(id);
+        if (tx.behindSince[id] == 0 && replay_order::FallsBehind(waiting, oldest, now)) tx.behindSince[id] = oldest - 500;    // gathered before
+        if (waiting < 0 || tx.behindSince[id] == 0 || !replay_order::CaughtUp(waiting, oldest, now)) continue;
+        RunningPacket pk;
+        pk.tag = kRunningTag;
+        pk.rev = kEventsRev;
+        pk.build = NetLinkBuild();
+        pk.seq = tx.nextSeq - 1;
+        pk.count = 0;
+        int run = 0;
+        for (const WatchedEffect& p : sh.effects) {
+            if (p.host == 0 || p.over || !StillRuns(p)) continue;
+            if (run++ < static_cast<int>(std::size(pk.effects))) pk.effects[pk.count++] = {p.host, p.seq};
+        }
+        if (run > pk.count) continue;    // a part of the list would end the rest: later, when fewer run
+        SendStartsAgain(id, tx.behindSince[id]);
+        tx.behindSince[id] = 0;
+        for (StateSlot& slot : tx.states)
+            if (const int fx = slot.st.kind == kStActorRot || slot.st.key == 0 ? -1 : HostFxSlot(slot.st.key); fx >= 0 && sh.effects[fx].seq == slot.st.objectId && slot.left == 0) slot.left = 1;
+        ReliableSendNoted("running effects", id, &pk, static_cast<int>(offsetof(RunningPacket, effects) + pk.count * sizeof pk.effects[0]));
+    }
+}
+
 void SendQueuedStates() {
+    // An effect's value that no longer changes is told again a little later: all three of its packets can be lost at once.
+    const u64 now = GetTickCount64();
+    for (StateSlot& slot : tx.states) {
+        if (slot.left != 0 || slot.toldAtRest >= replay_order::kRestTells || slot.changedAt == 0 ||
+            now - slot.changedAt < replay_order::kRestTellMs[slot.toldAtRest]) continue;
+        ++slot.toldAtRest;
+        const int fx = slot.st.kind == kStActorRot ? -1 : HostFxSlot(slot.st.key);
+        if (fx >= 0 && sh.effects[fx].seq == slot.st.objectId && StillRuns(sh.effects[fx])) slot.left = 1;    // not a newer one with its handle
+    }
     for (int pass = 0; pass < 2; ++pass) {
         StatesPacket pk;
         int filled = 0;
@@ -649,10 +789,12 @@ void KeepState(const WireState& st) {
     int at = -1;
     for (int i = 0; i < kStateSlots; ++i)
         if (tx.states[i].st.kind == st.kind && tx.states[i].st.key == st.key) at = i;
-    if (at >= 0 && std::memcmp(tx.states[at].st.vec, st.vec, sizeof st.vec) == 0) return;
+    if (at >= 0 && tx.states[at].st.objectId == st.objectId && std::memcmp(tx.states[at].st.vec, st.vec, sizeof st.vec) == 0) return;
     if (at < 0) at = ChooseStateSlot();
     tx.states[at].st = st;
     tx.states[at].left = 3;
+    tx.states[at].toldAtRest = 0;
+    tx.states[at].changedAt = GetTickCount64();
 }
 
 // Slot of a host effect handle in the table of started effects, -1 if unknown.
@@ -664,15 +806,18 @@ int HostFxSlot(u32 handle) {
 
 bool StillRuns(const WatchedEffect& p) { return p.part != 0 && FxPartOf(p.ours) == p.part; }
 
-void NoteEffect(u32 host, u32 ours, uptr actor, int id) {
+void LetEffectGo(u32 ours) { reinterpret_cast<void(__fastcall*)(uptr)>(GameBase() + kRvaFxLetGo)(ObjectOf(ours)); }
+
+void NoteEffect(u32 host, u32 ours, uptr actor, int id, u32 seq) {
     for (WatchedEffect& p : sh.effects)
         if (p.ours == ours) p = {};
     WatchedEffect& p = sh.effects[effect_place::PlaceFor(sh.effects, [](const WatchedEffect& q) { return !StillRuns(q); })];
     if (p.host != 0 && StillRuns(p)) {
         if (sh.effectsLost++ < 10) LogLine("world mirror: %s, still running, gives up its place: %d run at once", p.label, kFxSlots);
-        if (!gIsHost) reinterpret_cast<void(__fastcall*)(uptr)>(GameBase() + kRvaFxLetGo)(ObjectOf(p.ours));  // its end can't find it any more
+        if (!gIsHost) LetEffectGo(p.ours);  // its end can't find it any more
     }
-    p = {host, ours, FxPartOf(ours), GetTickCount64()};
+    p = {host, ours, FxPartOf(ours), actor, GetTickCount64(), seq, id};
+    if (id >= 0 && id < static_cast<int>(std::size(sh.lastStart))) sh.lastStart[id] = {actor, p.started};
     std::snprintf(p.label, sizeof p.label, "%s effect %d", ModelNameOf(actor), id);
 }
 
@@ -697,6 +842,7 @@ void HostStateCall(int table, int index, const u64* args, int argc) {
             const int slot = HostFxSlot(handle);
             if (slot < 0 || handle == 0 || FxPartOf(handle) != sh.effects[slot].part) return;
             st.key = handle;
+            st.objectId = sh.effects[slot].seq;
             const auto getField = reinterpret_cast<float*(__fastcall*)(uptr)>(GameBase() + kRvaFxFieldGetter[st.kind]);
             const float* field = getField(ObjectOf(handle));
             if (field == nullptr) return;
@@ -1053,6 +1199,7 @@ bool PrepareEffectCall(const WireEvent& e, u64* args) {
         return false;
     }
     const WatchedEffect pair = sh.effects[slot];
+    if (pair.seq > e.seq) return false;    // the late end of an older effect that had this handle
     const bool ends = KillsEffect(e.tbl, e.idx);
     if (ends) std::memset(&sh.effects[slot], 0, sizeof sh.effects[slot]);
     const bool stillThere = pair.part != 0 && FxPartOf(pair.ours) == pair.part;
@@ -1145,13 +1292,69 @@ void ForgetOlderPair(const WireEvent& e) {
     const int light = cls == CallClass::Light && e.idx == 181 ? replay_rules::LightPlace(e.ret) : -1;
     if (light >= 0) rx.lights[light] = 0;
     if (!StartsEffect(cls) || e.ret == 0) return;
-    for (WatchedEffect& p : sh.effects)
-        if (p.host == e.ret) std::memset(&p, 0, sizeof p);
+    for (WatchedEffect& p : sh.effects) {
+        if (p.host != e.ret) continue;
+        if (StillRuns(p)) LetEffectGo(p.ours);    // over at the host, and its end never came
+        std::memset(&p, 0, sizeof p);
+    }
 }
+
+void ApplyWireSnapshot(const WireState& st);
 
 // Remember which of our effects answers to the host's effect that was just started.
 void PairStartedEffect(const WireEvent& e, uptr actor, u32 ours) {
-    if (ours != 0) NoteEffect(e.ret, ours, actor, AsInt(LowWord(e.arg[0])));
+    if (ours == 0) return;
+    NoteEffect(e.ret, ours, actor, AsInt(LowWord(e.arg[0])), e.seq);
+    for (WireState& s : rx.early) {
+        if (s.key != e.ret || s.objectId != e.seq) continue;
+        ApplyWireSnapshot(s);
+        s = {};
+    }
+}
+
+void KeepEarlyState(const WireState& st) {
+    int at = FindIndex(rx.early, [&](const WireState& s) { return s.key == st.key && s.kind == st.kind; });
+    if (at < 0) {
+        at = rx.earlyNext;
+        rx.earlyNext = (rx.earlyNext + 1) % static_cast<int>(std::size(rx.early));
+    }
+    rx.early[at] = st;
+}
+
+void PlayEvent(int row, WireEvent e);
+
+// A start that comes late: the effect has ended since, or its handle belongs to a newer one.
+bool StartIsPast(const WireEvent& e) {
+    return FindIndex(sh.effects, [&](const WatchedEffect& p) { return p.host == e.ret && p.seq >= e.seq; }) >= 0 ||
+           FindIndex(rx.ends, [&](const auto& x) { return x.host == e.ret && x.seq > e.seq; }) >= 0;
+}
+
+// The host's list of what runs, once the calls before it are played: the end of anything else was lost.
+void ApplyRunningList() {
+    if (rx.running.tag == 0 || (!rx.inbox.Past(rx.running.seq) && GetTickCount64() - rx.runningAt < 1500)) return;
+    rx.running.tag = 0;
+    const auto runs = [](u32 host, u32 seq) {
+        for (int i = 0; i < rx.running.count; ++i)
+            if (rx.running.effects[i].host == host && rx.running.effects[i].seq == seq) return true;
+        return false;
+    };
+    int gone = 0, back = 0;
+    for (WatchedEffect& p : sh.effects) {
+        if (p.seq == 0 || p.seq > rx.running.seq || !StillRuns(p) || runs(p.host, p.seq)) continue;
+        LetEffectGo(p.ours);
+        p = {};
+        ++gone;
+    }
+    for (WireEvent& e : rx.missed) {
+        if (e.seq > rx.running.seq) continue;    // newer than the list
+        if (e.seq != 0 && !StartIsPast(e) && runs(e.ret, e.seq)) {
+            PlayEvent(replay_rules::Find(e.tbl, e.idx), e);
+            ++back;
+        }
+        e = {};
+    }
+    LogLine("world mirror: after a gap in the connection: %u effects run at the host, %d of ours were over, %d started late", rx.running.count, gone, back + rx.startedLate);
+    rx.startedLate = 0;
 }
 
 // With KH2COOP_DEBUG=1 only: the log of replayed part calls 1/52 to 1/54 (in normal play its lines would fill the
@@ -1184,6 +1387,10 @@ void ReplayEvent(const WireEvent& e) {
     uptr actor = 0;
 
     if (cls == CallClass::FxEnd || cls == CallClass::FxCall) {
+        if (cls == CallClass::FxEnd) {
+            rx.ends[rx.endsNext] = {e.subject, e.seq};
+            rx.endsNext = (rx.endsNext + 1) % static_cast<int>(std::size(rx.ends));
+        }
         if (!PrepareEffectCall(e, args)) return;
     } else if (NamesActor(cls)) {
         if (!PrepareActorCall(e, exe, &actor, args)) return;
@@ -1326,6 +1533,14 @@ void AcceptEvent(const WireEvent& e) {
     ReplayEvent(e);
 }
 
+// A call in its turn: played, if our game may play it.
+void PlayEvent(int row, WireEvent e) {
+    if (replay_rules::CleanCall(row, e))
+        AcceptEvent(e);
+    else
+        NoteRefused(row, e);
+}
+
 // Held events run as soon as nothing holds them any more, and in any case after a second.
 void ReleaseHeldEvents() {
     const u64 now = GetTickCount64();
@@ -1360,6 +1575,10 @@ bool WriteStateEntry(const WireState& st) {
     }
     if (st.kind >= kStFxPos && st.kind <= kStFxColor) {
         const int slot = FindIndex(sh.effects, [&](const WatchedEffect& p) { return p.host == st.key; });
+        if (st.key != 0 && st.objectId != 0 && (slot < 0 || sh.effects[slot].seq != st.objectId)) {
+            if (slot < 0 || sh.effects[slot].seq < st.objectId) KeepEarlyState(st);    // else of an effect that is over
+            return false;
+        }
         if (slot < 0 || st.key == 0 || sh.effects[slot].part == 0 ||
             FxPartOf(sh.effects[slot].ours) != sh.effects[slot].part) {
             ++rx.stNoFx;
@@ -1433,10 +1652,10 @@ void LogCounters() {
     LogLine("world mirror: host calls run %u (%u on our enemy bound to the host's at another address), not for a bound "
         "enemy of ours %u, effect not known %u, our effect already gone %u (ended by itself, finished by the host's "
         "kill %u), failed %u; strikes on our Sora %u (failed %u); vacuums made %u, vacuum calls run %u; states set %u "
-        "(no effect of ours %u, no actor %u); held for our copy's binding %u (bound in time %u); refused %u, no light of ours %u",
+        "(no effect of ours %u, no actor %u); held for our copy's binding %u (bound in time %u); refused %u, no light of ours %u; calls that never came %u",
         rx.applied, rx.byNumber, rx.foreign, rx.noFx, rx.fxGone, rx.fxFinished, rx.failed, rx.strikes,
         rx.strikesFailed, rx.vacMade, rx.vacCalls, rx.stApplied, rx.stNoFx, rx.stNoActor, rx.heldTotal, rx.heldRan, rx.refused,
-        rx.noLight);
+        rx.noLight, rx.inbox.Gaps());
 }
 
 // ===== Host: turning a reported script call into an event ======================================================
@@ -1572,7 +1791,7 @@ bool BuildActorEvent(WireEvent& e, CallClass cls, int table, int index, const u6
 
     if (StartsEffect(cls)) {
         e.ret = LowWord(result);
-        if (e.ret != 0) NoteEffect(e.ret, e.ret, actor, AsInt(LowWord(args[1])));
+        if (e.ret != 0) NoteEffect(e.ret, e.ret, actor, AsInt(LowWord(args[1])), tx.nextSeq);    // the number this event gets
     }
     return true;
 }
@@ -1634,6 +1853,7 @@ void EnemyReplayOnTrap(int table, int index, const std::uint64_t* args, int argc
 
     if (cls == CallClass::FxEnd || cls == CallClass::FxCall) {
         if (!BuildEffectCallEvent(e, cls, table, index, args)) return;
+        if (const int fx = HostFxSlot(e.subject); cls == CallClass::FxEnd && fx >= 0) sh.effects[fx].over = true;
     } else if (NamesActor(cls)) {
         if (!BuildActorEvent(e, cls, table, index, args, argc, result, exe, &sender)) return;
     } else {
@@ -1658,8 +1878,18 @@ void EnemyReplayOnTrap(int table, int index, const std::uint64_t* args, int argc
     }
     e.seq = tx.nextSeq++;
     QueueEvent(e, sender);
+    if (const int fx = StartsEffect(cls) && e.ret != 0 ? HostFxSlot(e.ret) : -1; fx >= 0) sh.effects[fx].start = e;
     if (IsBeltCall(e)) tx.belts[index - 158] = {e, sender, RoomNow(), GetTickCount64()};
     ++tx.events;
+}
+
+bool EnemyReplayRunsOne(uptr enemy, int first, int last, u64 sinceStartMs) {
+    if (!gEnabled || !gIsHost) return false;
+    for (int id = first; id <= last && id < static_cast<int>(std::size(sh.lastStart)); ++id)
+        if (sh.lastStart[id].owner == enemy && GetTickCount64() - sh.lastStart[id].at < sinceStartMs) return true;
+    for (const WatchedEffect& p : sh.effects)
+        if (p.owner == enemy && p.id >= first && p.id <= last && StillRuns(p)) return true;
+    return false;
 }
 
 void EnemyReplayHitFlash(std::uintptr_t enemy, std::uint64_t mask, const float place[3], const float turn[2]) {
@@ -1683,11 +1913,78 @@ void EnemyReplayHitFlash(std::uintptr_t enemy, std::uint64_t mask, const float p
     ++tx.events;
 }
 
-// The party link says player `id`'s game restarted. The enemy events come from the host only (player 0): its numbers start
-// again.
+// The host's numbers start again: nothing kept by the old ones counts any more.
+void ForgetHostsGame() {
+    rx.inbox.Restart();
+    rx.hostCopies = false;
+    rx.running.tag = 0;
+    for (WireState& s : rx.early) s = {};
+    for (WireEvent& e : rx.missed) e = {};
+    for (auto& x : rx.ends) x = {};
+    for (WatchedEffect& p : sh.effects) {
+        if (StillRuns(p)) LetEffectGo(p.ours);
+        p = {};
+    }
+}
+
+// The party link says player `id`'s game restarted. The enemy events come from the host only (player 0).
 void EnemyReplayOnPeerRestart(unsigned id) {
-    if (id != 0 || gIsHost) return;
-    peer_restart::PeerRestarted(rx.lastSeq);
+    if (id == 0 && !gIsHost && gEnabled) ForgetHostsGame();
+}
+
+constexpr int kNotCopied = -1;    // it came the direct way
+
+void TakeEvent(const WireEvent& e, int copyAgeMs) {
+    const int row = replay_rules::Find(e.tbl, e.idx);
+    const CallClass cls = Classify(e.tbl, e.idx);
+    using replay_order::Way;
+    const bool momentary = cls == CallClass::Strike || cls == CallClass::HitFlash || cls == CallClass::Shake ||
+                           (e.tbl == 1 && (e.idx == 262 || e.idx == 318));    // a spoken line, a sound
+    const bool late = copyAgeMs > (momentary ? replay_order::kFreshMs : replay_order::kStartOldMs) && (momentary || StartsEffect(cls));
+    const Way way = late ? Way::TooLate : momentary ? Way::PassGaps : Way::InOrder;
+    const bool copy = copyAgeMs != kNotCopied;
+    if (!copy && rx.inbox.BeginsAnew(e.seq)) ForgetHostsGame();
+    WireEvent first;
+    if (rx.inbox.Full() && rx.inbox.Next(0, 0, first)) PlayEvent(replay_rules::Find(first.tbl, first.idx), first);
+    const replay_order::Verdict v = rx.inbox.Put(e, e.seq, way, cls == CallClass::FxEnd, GetTickCount64(), copy);
+    if (v == replay_order::Verdict::Late && StartsEffect(cls)) {
+        if (!late) {
+            if (!StartIsPast(e)) {
+                ++rx.startedLate;
+                PlayEvent(row, e);
+            }
+        } else {
+            rx.missed[rx.missedNext] = e;
+            rx.missedNext = (rx.missedNext + 1) % static_cast<int>(std::size(rx.missed));
+        }
+    }
+    if (v == replay_order::Verdict::Play) PlayEvent(row, e);
+}
+
+void EnemyReplayOnRunning(const char* buf, int n) {
+    constexpr int kHead = static_cast<int>(offsetof(RunningPacket, effects));
+    if (!gEnabled || gIsHost || n < kHead || n > static_cast<int>(sizeof(RunningPacket))) return;
+    RunningPacket pk;
+    std::memcpy(&pk, buf, n);
+    if (pk.rev != kEventsRev || pk.build != NetLinkBuild() || n != kHead + static_cast<int>(pk.count * sizeof pk.effects[0])) return;
+    if (rx.running.tag != 0 && pk.seq < rx.running.seq) return;    // an older one, overtaken
+    rx.running = pk;
+    rx.runningAt = GetTickCount64();
+}
+
+void EnemyReplayOnCopy(const char* buf, int n) {
+    if (!gEnabled || gIsHost || n < static_cast<int>(sizeof(CopyHeader))) return;
+    CopyHeader head;
+    std::memcpy(&head, buf, sizeof head);
+    if (head.rev != kEventsRev || head.build != NetLinkBuild()) return;
+    if (n != static_cast<int>(sizeof(CopyHeader) + head.count * sizeof(WireEvent))) return;
+    rx.hostCopies = true;
+    const int age = std::max(0, static_cast<int>(NetLinkPlaybackSenderMs() - head.senderMs));
+    for (int i = 0; i < head.count; ++i) {
+        WireEvent e;
+        std::memcpy(&e, buf + sizeof(CopyHeader) + i * sizeof(WireEvent), sizeof e);
+        TakeEvent(e, age);
+    }
 }
 
 void EnemyReplayOnPacket(const char* buf, int n) {
@@ -1700,13 +1997,7 @@ void EnemyReplayOnPacket(const char* buf, int n) {
     for (int i = 0; i < head.count; ++i) {
         WireEvent e;
         std::memcpy(&e, buf + sizeof(EventsHeader) + i * sizeof(WireEvent), sizeof e);
-        // Already ran this one (it is sent several times), or a number far below the newest: the host began anew.
-        if (peer_restart::JudgeSeq(rx.lastSeq, e.seq, false) != peer_restart::SeqVerdict::Take) continue;
-        const int row = replay_rules::Find(e.tbl, e.idx);
-        if (replay_rules::CleanCall(row, e))
-            AcceptEvent(e);
-        else
-            NoteRefused(row, e);
+        TakeEvent(e, kNotCopied);
     }
 }
 
@@ -1742,8 +2033,12 @@ void EnemyReplayFrame() {
         TellBeltsAgain(GetTickCount64());
         SendQueuedEvents();
         SendQueuedStates();
+        TellWhoWasBehind();
     } else {
         ReleaseHeldEvents();
+        WireEvent e;
+        while (rx.inbox.Next(GetTickCount64(), rx.hostCopies ? replay_order::kWaitMs : 0, e)) PlayEvent(replay_rules::Find(e.tbl, e.idx), e);
+        ApplyRunningList();
         ApplyDueStates();
     }
     const u64 now = GetTickCount64();

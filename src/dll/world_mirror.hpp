@@ -12,7 +12,11 @@ bool EnemyReplayWants(int table, int index);              // is this script call
 void EnemyReplayOnTrap(int table, int index, const std::uint64_t* args, int argc, std::uint64_t result);
 // Host: `enemy`'s attack landed on somebody and lit flash `mask` of its own effects there (hit_fx_mirror.cpp).
 void EnemyReplayHitFlash(std::uintptr_t enemy, std::uint64_t mask, const float place[3], const float turn[2]);
+// Host: one of its effects with these numbers runs, still fades or began less than sinceStartMs ago.
+bool EnemyReplayRunsOne(std::uintptr_t enemy, int first, int last, std::uint64_t sinceStartMs);
 void EnemyReplayOnPacket(const char* buf, int n);         // friend: a "KH2V" packet (script calls) arrived from the host
+void EnemyReplayOnCopy(const char* buf, int n);           // friend: a "KH22" message: the same calls again, on the reliable link
+void EnemyReplayOnRunning(const char* buf, int n);        // friend: a "KH2=" message: the effects that run at the host, after a gap
 void EnemyReplayOnStatePacket(const char* buf, int n);    // friend: a "KH2Y" packet (effect and rotation states) arrived
 // Friend side: our game follows a host whose enemy mirror packets arrived within the last 3 s (a mirrored room).
 bool EnemyReplayFriendFollowsHost();

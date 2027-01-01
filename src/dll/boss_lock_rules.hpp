@@ -19,8 +19,17 @@ struct Lock {
     std::uint64_t lockedAt = 0;   // when the player was picked or changed (the 4 s stick rule)
     std::uint64_t stickUntil = 0; // strike hold: the player the boss just hit stays its player until then
     std::uint64_t lastUsed = 0;   // last time the boss asked for its lock (LRU)
+    std::uint64_t awaySince = 0;  // since when another player is the better pick
     int playerId = 0;
 };
+
+// Shots that hang on a boss are flung round when he turns to another player. He waits for them, but not for ever:
+// Roxas throws several waves in a row.
+constexpr std::uint64_t kShotsWaitMs = 10000;
+inline bool WaitsForShots(Lock& l, std::uint64_t now, bool shotsOut) {
+    if (l.awaySince == 0) l.awaySince = now;
+    return shotsOut && now - l.awaySince < kShotsWaitMs;
+}
 
 struct Table {
     Lock locks[kSlots];
