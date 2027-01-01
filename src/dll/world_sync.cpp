@@ -1579,8 +1579,7 @@ bool IsStillSpawning(std::uintptr_t actor) {
         if (g_frameNo - entry.bornFrame <= kSpawnedCopyWait) return true;
         // The Lingering Will's shot (B_EX430): our copy of him plays the move and fires one too, besides the one that stands for
         // the host's. Its brain flies it at our Sora from the place under the floor where it was put away.
-        constexpr std::uint32_t kWillShot = 0x9FD;
-        OwnEnemy* spare = entry.objectId == kWillShot ? OwnEnemyFor(actor) : nullptr;
+        OwnEnemy* spare = entry.objectId == entity_id::kWillShot ? OwnEnemyFor(actor) : nullptr;
         if (spare && !spare->boundNet) {
             if (!spare->killDone && !spare->killQueued) KillOwnEnemy(*spare, "extra; the host's shot has a copy of its own", false);
             return true;
@@ -4224,6 +4223,13 @@ void NoteOwnBoundHit(OwnEnemy& le) {
     le.ownHitReactLet = false;
 }
 
+// Our own Sora: while the host's world is live only the host's enemies hurt us. Their hits come through the forwarded-hit
+// path, which sets HP directly and never passes through here. A move our copy of a boss plays itself (shared_move.cpp)
+// hits only here.
+bool HostHurtsOurSora(std::uintptr_t actor, std::uintptr_t who) {
+    return actor == Read<std::uintptr_t>(GameBase() + 0x2A171C8) && IsHostDataFresh() && !BossMoveShareOwnBrain(who);
+}
+
 bool FriendBlocksHit(std::uintptr_t actor, int dmg, int reaction, std::uintptr_t who, bool known) {
     // An ally's health is the host's, also while a script holds the ally here (Riku among Final Xemnas's lasers).
     if (HostWorldSkipAi(actor) || AllyMirrorFor(actor)) {
@@ -4237,14 +4243,15 @@ bool FriendBlocksHit(std::uintptr_t actor, int dmg, int reaction, std::uintptr_t
         if (le->boundNet && ClaimBoundHit(*le, dmg, reaction, who, known)) NoteOwnBoundHit(*le);
         return le->boundNet || le->parkedAway;
     }
-    // Our own Sora: while the host's world is live only the host's enemies hurt us. Their hits come through the
-    // forwarded-hit path, which sets HP directly and never passes through here. A move our copy of a boss plays itself
-    // (shared_move.cpp) hits only here.
-    if (actor == Read<std::uintptr_t>(GameBase() + 0x2A171C8) && IsHostDataFresh() && !BossMoveShareOwnBrain(who)) {
+    if (HostHurtsOurSora(actor, who)) {
         ++g_ownDmgDrops;
         return true;
     }
     return false;
+}
+
+bool HostWorldSendsOurHits(std::uintptr_t actor) {
+    return g_enabled && !g_isHost && actor && HostHurtsOurSora(actor, g_recdEnemy == actor ? g_recdAttacker : 0);
 }
 
 bool HostWorldBlocksDamage(std::uintptr_t actor, int dmg, int reaction) {

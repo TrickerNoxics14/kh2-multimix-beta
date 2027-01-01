@@ -6,7 +6,7 @@
 // recharging (MP 0: the game's MP Charge runs its own course).
 // The Drive gauge: our own save point fills our gauge one bar every 0.3 s while we stand in it (co-op on or off, as the
 // game's own HP refill); another player's save point heal fills it at once in our game (puppet.cpp ApplyOnePeerHeal). The
-// gauge is the party slot's stat block (exe+0x2A23598) +0x1B1 bars now / +0x1B2 bars max (invincibility.cpp); left alone
+// gauge is the party slot's stat block (exe+0x2A23598) +0x1B0 points / +0x1B1 bars now / +0x1B2 bars max; left alone
 // during a Drive Form (form byte exe+0x9ACDD4 != 0: the gauge is then the form's time) and with no gauge yet (max 0: the
 // prologue's Roxas).
 
@@ -30,7 +30,8 @@ constexpr std::uintptr_t kAntiInBattle = ::kh2coop::offsets::kAntiInBattle;     
 constexpr std::uint64_t kRepeatMs = 5000;
 constexpr int kHealSavePoint = 3;                   // puppet.cpp's heal sources: 1 Cure, 2 item, 3 save point
 constexpr std::uintptr_t kStatSlot = 0x2A23598;     // our party slot's stat block
-constexpr std::uintptr_t kDriveNow = 0x1B1, kDriveMax = 0x1B2;
+constexpr std::uintptr_t kDrivePoints = 0x1B0, kDriveNow = 0x1B1, kDriveMax = 0x1B2;
+constexpr std::uintptr_t kAddDrivePoints = 0x3C0AD0;  // (stat block, points): 100 fill a bar, and a full gauge keeps them in its last one
 constexpr std::uintptr_t kForm = ::kh2coop::offsets::kForm;      // our Drive Form (0 = none)
 constexpr std::uint64_t kDriveStepMs = 300;
 constexpr std::uintptr_t kListHead = ::kh2coop::offsets::kListHead;       // our player actor (0 at the title and during loads)
@@ -86,12 +87,11 @@ bool SavePointFillDrive(int bars, const char* why) {
         if (!exe || *reinterpret_cast<const volatile std::uint8_t*>(exe + kForm) != 0) return false;
         auto* drive = reinterpret_cast<volatile std::uint8_t*>(exe + kStatSlot);
         const int max = drive[kDriveMax], before = drive[kDriveNow];
-        if (max < 1 || max > 9 || before >= max) return false;
-        const int after = before + bars < max ? before + bars : max;
-        drive[kDriveNow] = static_cast<std::uint8_t>(after);
+        if (max < 1 || max > 9 || (before >= max && drive[kDrivePoints] >= 100)) return false;
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t, int)>(exe + kAddDrivePoints)(exe + kStatSlot, bars * 100);
         if (g_driveLogs < 60) {
             ++g_driveLogs;
-            LogLine("save point Drive: %s fills our Drive gauge %d -> %d (of %d)", why, before, after, max);
+            LogLine("save point Drive: %s fills our Drive gauge %d -> %d (of %d)", why, before, drive[kDriveNow], max);
         }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {

@@ -5,8 +5,8 @@
 // Slot 1 + 0x1AF with the common 0x56450E base) read zero in this executable; the same layout sits at this build's
 // party slot (exe+0x2A23598, the stat block the HUD and avatar link read): +0 HP, +4 max HP (both i32), and the
 // Drive gauge's current / max bytes at +0x1B1 / +0x1B2 (checked in a running game: 3 / 9 after some Drive Forms).
-// Only the gauge's current byte is written, as in the Lua; the form's own timer (Lua FormBar, +0x1B6) is left alone,
-// so a Drive Form still runs out by itself.
+// With it goes +0x1B0, the points in the last bar: a full gauge has 100 there, or its bar is drawn empty under MAX. The
+// form's own timer (Lua FormBar, +0x1B6) is left alone, so a Drive Form still runs out by itself.
 //
 // Each game writes only its own player, so in co-op every player is invincible in their own game. On or off by the
 // party's Invincible rule (party_rules.cpp: INVINCIBLE at start, the host's choice in a party), read every frame.
@@ -25,7 +25,7 @@
 namespace kh2coop {
 namespace {
 constexpr std::uintptr_t kSlot = 0x2A23598;  // the party slot's stat block (HP, max HP, ..., Drive gauge)
-constexpr std::uintptr_t kDriveNow = 0x1B1, kDriveMax = 0x1B2;
+constexpr std::uintptr_t kDrivePoints = 0x1B0, kDriveNow = 0x1B1, kDriveMax = 0x1B2;
 bool g_checked = false, g_on = false;
 }  // namespace
 
@@ -52,7 +52,10 @@ void InvincibilityFrame() {
         if (maxHp > 0 && maxHp <= 9999 && hp[0] > 0 && hp[0] < maxHp) hp[0] = maxHp;
         auto* drive = reinterpret_cast<volatile std::uint8_t*>(GameBase() + kSlot);
         const std::uint8_t maxDrive = drive[kDriveMax];
-        if (maxDrive >= 1 && maxDrive <= 9 && drive[kDriveNow] < maxDrive) drive[kDriveNow] = maxDrive;
+        if (maxDrive >= 1 && maxDrive <= 9 && (drive[kDriveNow] < maxDrive || drive[kDrivePoints] < 100)) {
+            drive[kDriveNow] = maxDrive;
+            drive[kDrivePoints] = 100;
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }

@@ -26,8 +26,8 @@
 //     every game takes on its own (a story item, a Torn Page) and, at a friend's join, the host's items its record started
 //     with that own_gear.cpp hands back; those calls are measured (the table before and after) and left out. A host's
 //     item the friend keeps wearing is a loan: when it comes back to the stock later it is absorbed, not sent.
-//   - A load (the save appears, more than 40 counts change in one frame, a spell's level drops or the stock is empty at
-//     once: a Game Over reload, a new save) starts over:
+//   - A load (the save appears, more than 40 counts change in one frame, a spell's level drops, the stock is empty at
+//     once or its play time jumps with a count: a Game Over reload, a new save) starts over:
 //     the host takes a new epoch, a friend drops its unacked changes and waits for the host's next snapshot.
 // Puzzle pieces (Jiminy's Journal; when any player collects a golden crown in the field, every player gets that piece):
 // one bit each at save+0x24A0 (jigsaw_merge.hpp), add-only, the same road as the key items. A friend's new bit goes to the
@@ -79,6 +79,7 @@ constexpr std::uintptr_t kSave = 0x9A98B0;     // the save; "KH2J" while one is 
 constexpr std::uint32_t kSaveMagic = 0x4A32484B;
 constexpr std::uintptr_t kCounts = 0x3580;     // the stock's counts (u8 per cell)
 constexpr unsigned kCells = 0x140;
+constexpr std::uintptr_t kPlayTime = 0x2444;   // u32, 60 a second
 constexpr std::uintptr_t kFlags = 0x36C0;      // the key items: one bit each (the item record's u16 at +0x12)
 constexpr unsigned kFlagBytes = 0x20;
 constexpr std::uint16_t kFlagEntry = 0x8000;   // a change entry for a key item: kFlagEntry | bit, delta +1
@@ -627,10 +628,19 @@ void HostReturnOwed(bool saving = false) {
     }
 }
 
+// Our frames' view of the save's play time. True: it jumped since the last one, so what changed with it came with another save.
+bool PlayTimeJumped() {
+    static std::uint32_t last = 0;
+    const std::uint32_t now = *reinterpret_cast<const std::uint32_t*>(GameBase() + kSave + kPlayTime), before = last;
+    last = now;
+    return stock_defer::AnotherSavesTime(before, now);
+}
+
 void HostFrame() {
     const bool loaded = SaveLoaded();
     if (loaded && !g_hostHadSave) HostNewEpoch("a save loaded");
     g_hostHadSave = loaded;
+    const bool jumped = loaded && PlayTimeJumped();
     if (!loaded) {
         g_hostHavePrev = false;
         return;
@@ -643,7 +653,7 @@ void HostFrame() {
     if (g_hostHavePrev)
         for (unsigned c = 0; c < kCells; ++c) moved += t[c] != g_hostPrev[c];
     if (moved > kMaxEntries && g_rev > 0) HostNewEpoch("many counts changed at once (a load)");
-    else if (moved && g_rev > 0 && stock_defer::AnotherSave(g_hostPrev, t, kCells)) HostNewEpoch("another save's stock (a load)");
+    else if (moved && g_rev > 0 && (jumped || stock_defer::AnotherSave(g_hostPrev, t, kCells))) HostNewEpoch("another save's stock (a load)");
     else if (g_hostHavePrev && g_rev > 0) {
         // A reload that moves few counts does not start a new epoch above, but friends re-offer their own bits once per epoch
         // only (round 3). Puzzle pieces are add-only (the game never clears one outside a load): any piece lost since our last
@@ -929,6 +939,7 @@ void FriendFrame() {
         return;
     }
     std::uint8_t* t = Table();
+    const bool jumped = PlayTimeJumped();
     if (!g_havePrev) FriendRebase("a save loaded");
     // Our own changes since the last frame (gives every game makes, and loans coming back, left out).
     Txn x{};
@@ -959,7 +970,7 @@ void FriendFrame() {
     unsigned jigN = 0, jigFresh = 0;
     g_jig.Poll(Jigsaw(), jigOut, n < kMaxEntries ? kMaxEntries - n : 0, jigN, jigFresh, g_pendingCount == 0);
     for (unsigned i = 0; i < jigN; ++i) x.e[n++] = {jigOut[i], 1};
-    if (moved && moved <= kMaxEntries && stock_defer::AnotherSave(g_lastKnown, t, kCells)) {
+    if (moved && moved <= kMaxEntries && (jumped || stock_defer::AnotherSave(g_lastKnown, t, kCells))) {
         FriendRebase("another save's stock (a load)");
         return;
     }

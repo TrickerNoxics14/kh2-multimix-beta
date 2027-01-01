@@ -136,7 +136,8 @@ std::uintptr_t __fastcall SpawnHook(std::uint32_t* record, std::uintptr_t group)
     const std::uint32_t objectId = ReadObjectId(record);
     LogWorldMapSpawn(record, objectId, group);
 
-    if (objectId == kMapShipObject) return MapShipsSpawn(record, group, g_originalSpawn);
+    if (objectId == kMapShipObject) return MapShipsSpawn(record, group, g_originalSpawn);  // the map after a Gummi mission too
+    if (!CoopOn()) return g_originalSpawn(record, group);
     const bool coop = ProxyEnabled() && !ProxySolo();
     const auto world = *reinterpret_cast<const volatile std::uint8_t*>(GameBase() + kNow);
     if (coop && player_body::IsVehicle(objectId, world))
@@ -182,7 +183,7 @@ void ExtraCopiesInit() {
     PartyPlayersInit();
     RideTwinInit();
     const bool installed =
-        InstallHook(kRvaSpawnFn, kSpawnFnPrologue, sizeof(kSpawnFnPrologue), reinterpret_cast<void*>(&SpawnHook),
+        InstallHookAlways(kRvaSpawnFn, kSpawnFnPrologue, sizeof(kSpawnFnPrologue), reinterpret_cast<void*>(&SpawnHook),
                      reinterpret_cast<void**>(&g_originalSpawn), "spawn entry");
     const char* text = installed ? "on (every room that spawns our Sora also spawns the other player's Sora)"
                                  : "OFF: the hook failed (no Sora copy)";

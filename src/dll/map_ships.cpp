@@ -97,7 +97,8 @@ std::uintptr_t MapShipsSpawn(std::uint32_t* record, std::uintptr_t group, MapShi
     const std::uintptr_t ours = spawn(record, group);
     g_ours = ours;
     g_count = 0;
-    if (!ours || !OnMap() || !CoopOn() || !ProxyEnabled() || ProxySolo()) return ours;
+    // The map after a Gummi mission is built while co-op is still off for the mission.
+    if (!ours || !OnMap() || !(CoopOn() || SceneGuardCoopPaused()) || !ProxyEnabled() || ProxySolo()) return ours;
     // A ship for every place in the party, so one is there for a friend who joins on the map. MapShipsFrame flies only as
     // many as there are players (else an empty ship flies beside ours).
     const unsigned players = NetLinkPlayerCount();

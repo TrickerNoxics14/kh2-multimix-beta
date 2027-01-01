@@ -2126,6 +2126,7 @@ void LogAppliedHp(std::uintptr_t a, int delta, int react, unsigned long long ret
 // before the game applies whatever is left.
 // Host: the enemy the hit being applied may not kill, 0 = none (NoteHitOnHolder).
 std::uintptr_t g_hitSpares = 0;
+bool g_hurtGainsOnly = false;    // inside GainsForHostsHit
 bool g_mirroredAllyHit = false;  // the hit in progress is by our copy of the host's Donald, Goofy or guest
 unsigned g_hitsSpared = 0;
 
@@ -2137,6 +2138,8 @@ int __fastcall OnApplyStatDelta(void* actor, int delta, int stat, int react) {
     const bool hpChannel = stat == 0;
     const bool bossPart = stat >= 1 && stat <= 5;
 
+    // 0. GainsForHostsHit wants only what the game gives for being hurt.
+    if (g_hurtGainsOnly) return StatChannelValue(a, stat);
     // 1. A spell the other player cast on our copy (motion_mirror.cpp) is for show: its heals and damage are made in
     //    the caster's game (a Cure there arrives here through RelayCure).
     if (hpChannel && delta != 0 && MoveEchoCopySpellRunning()) {
@@ -3478,8 +3481,8 @@ struct GaugeShowsNothing {
     std::uint8_t* shows = nullptr;
     std::uint8_t before = 0;
 
-    explicit GaugeShowsNothing(std::uintptr_t player) {
-        const std::uintptr_t own = IsCopyActor(player) ? SoraBodyNow() : 0;
+    explicit GaugeShowsNothing(std::uintptr_t player, bool forOurs = false) {
+        const std::uintptr_t own = forOurs ? player : IsCopyActor(player) ? SoraBodyNow() : 0;
         const std::uintptr_t sheet = own != 0 ? *reinterpret_cast<const std::uintptr_t*>(own + 0x5C0) : 0;
         if (sheet == 0 || *reinterpret_cast<const std::uintptr_t*>(player + 0x5C0) != sheet) return;
         shows = reinterpret_cast<std::uint8_t*>(sheet + 0x1AF);
@@ -3507,15 +3510,36 @@ void __fastcall OnBlowLanded(std::uintptr_t player, std::uintptr_t target, std::
     g_origBlowLanded(player, target, blow, row);
 }
 
+// A friend's own Sora gets both for the hit that takes the HP, the one the host sends (GainsForHostsHit), and nothing for the
+// one its own game saw: the host's game alone saw about 4 in 10 of a friend's hits, and those gave nothing. A hit on a
+// Sora who is down takes no HP, so it gives nothing either.
 int __fastcall OnPlayerHurt(std::uintptr_t player, int change, std::uint32_t which, std::uint8_t how) {
-    const GaugeShowsNothing forCopy(player);
-    if (!forCopy.shows) return g_origPlayerHurt(player, change, which, how);
-    float& mpForHurt = *reinterpret_cast<float*>(forCopy.shows - 0x1AF + 0x22C);
+    const bool takesNothing = player == OurSoraActor() && KnockDownIgnoresHits();
+    const GaugeShowsNothing nothing(player, which == 0 && change < 0 && (takesNothing || HostWorldSendsOurHits(player)));
+    if (!nothing.shows) return g_origPlayerHurt(player, change, which, how);
+    float& mpForHurt = *reinterpret_cast<float*>(nothing.shows - 0x1AF + 0x22C);
     const float before = mpForHurt;
     mpForHurt = 0.0f;
     const int changed = g_origPlayerHurt(player, change, which, how);  // the HP that really changed: scripts ask for it
     mpForHurt = before;
     return changed;
+}
+
+// The Drive points and MP a hit of the host's on our Sora gives, by the game's own function; its HP is taken by the caller.
+void GainsForHostsHit(std::uintptr_t sora, int damage, std::uint8_t how, char* text, std::size_t textSize) {
+    text[0] = 0;
+    const std::uintptr_t sheet = *reinterpret_cast<const std::uintptr_t*>(sora + kActorStatsOff);
+    if (!g_origPlayerHurt || sheet == 0 || KnockDownIgnoresHits()) return;
+    const auto* drive = reinterpret_cast<const std::uint8_t*>(sheet + 0x1B0);  // points, then full bars
+    const auto* mp = reinterpret_cast<const int*>(sheet + 0x180);
+    const int driveBefore = drive[0] + 100 * drive[1], mpBefore = *mp;
+    g_hurtGainsOnly = true;
+    __try {
+        g_origPlayerHurt(sora, -damage, 0, how);
+    } __finally {
+        g_hurtGainsOnly = false;
+    }
+    std::snprintf(text, textSize, ", Drive %+d, MP %+d", drive[0] + 100 * drive[1] - driveBefore, *mp - mpBefore);
 }
 
 // exe+0x404A40(?, actor) is the player class's per-frame method: it calls exe+0x3A89A0(actor) and then the summon and
@@ -4246,6 +4270,8 @@ void ApplyOnePeerHit(std::uintptr_t a, void* actor, int idx, std::uint64_t now) 
     if (finalDamage <= 0) return;
     g_peerHitLandedMs = now;  // its invincibility, if any, starts now (NoteOwnProtection)
     g_hitQueueDamage[idx] = finalDamage;
+    char gains[64];
+    GainsForHostsHit(a, finalDamage, static_cast<std::uint8_t>(g_hitQueueReact[idx]), gains, sizeof(gains));
     if (!RikuHoldHoldsUs()) EnqueueReaction(finalDamage, static_cast<std::uint32_t>(g_hitQueueInfo[idx]), g_hitQueueShape[idx]);
     int hpAfter = 0;
     if (ApplyGodModeHit(actor, g_hitQueueReact[idx], &hpAfter, g_hitQueueDamage[idx])) {
@@ -4257,7 +4283,7 @@ void ApplyOnePeerHit(std::uintptr_t a, void* actor, int idx, std::uint64_t now) 
         return;
     }
     hpAfter = g_origApplyStatDelta(actor, -g_hitQueueDamage[idx], 0, g_hitQueueReact[idx]);
-    LogLine("applied the peer's hit to our Sora: -%d -> HP %d", g_hitQueueDamage[idx], hpAfter);
+    LogLine("applied the peer's hit to our Sora: -%d -> HP %d%s", g_hitQueueDamage[idx], hpAfter, gains);
 }
 
 // Applies the hits the peer forwarded, while our own Sora is the actor being updated.

@@ -12,6 +12,7 @@
 #include "avatar_link.hpp"
 #include "common.hpp"
 #include "downed.hpp"
+#include "effect_gate.hpp"
 #include "offsets.hpp"
 #include "party_link.hpp"
 #include "puppet.hpp"
@@ -107,7 +108,8 @@ void Frame(bool roomTransition) {
     if (gift.hp) ProxyApplyHp(sora, 1, 0);
     if (gift.mp) {
         GiveMp(stats, players);
-        if (const Addr stitch = SummonSyncStandInActor(static_cast<unsigned>(player), 0))
+        const Addr stitch = SummonSyncStandInActor(static_cast<unsigned>(player), 0);
+        if (stitch && FieldEffectCreateAllowed(ReadEffectMode(GameBase())))  // no light behind a menu
             Code<void(__fastcall*)(Addr, int, int, int, Addr)>(kActorEffect)(stitch, kLight, 1, 0, sora);
     }
     static unsigned logged = 0;

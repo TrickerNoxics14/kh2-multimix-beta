@@ -103,27 +103,56 @@ struct Flash {
     std::uint64_t mask, at;
     float place[3];
     bool hosts;
+    bool onBody;   // ours only: a flash on the one who was hit
 };
 constexpr int kFlashes = 16;
 Flash g_flash[kFlashes] = {};
 int g_nextFlash = 0;
 constexpr std::uint64_t kSameFlashMs = 300, kSameHitMs = 600;  // of an enemy; of a player's copy, whose game may be far away
 constexpr std::uint64_t kAnyMask = ~0ull;                      // a player's flash is one of a few at random
+// The mask of one blow can differ between two games in either half. Lower: 1 hit or 4 guarded, which each game judges for
+// itself. Upper: the attack's flash; attacks 230 and 1490 have three, and each game picks one at random (exe+0x3D1D15).
+constexpr std::uint64_t kLowerHalf = 0xFFFFFFFFull;
+// Two attacks can look alike in one half, so the same blow also has to land at the same place.
+constexpr float kSameBlow = 200.0f;
 
-void NoteEnemyFlash(Addr enemy, std::uint64_t mask, const float* place, Addr effect, bool hosts) {
-    g_flash[g_nextFlash] = {enemy, effect, mask, GetTickCount64(), {place[0], place[1], place[2]}, hosts};
+bool HalfTheSame(std::uint64_t a, std::uint64_t b) { return !((a ^ b) & kLowerHalf) || !((a ^ b) & ~kLowerHalf); }
+
+bool Near(const float* a, const float* b) {
+    const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+    return x * x + y * y + z * z < kSameBlow * kSameBlow;
+}
+
+bool g_tell = false;  // KH2COOP_HIT_FX_LOG=1: every enemy flash, for the bench
+
+void TellFlash(const char* what, Addr enemy, std::uint64_t mask, const float* p) {
+    if (g_tell)
+        LogLine("hit fx: %s, enemy exe+0x%llX, mask 0x%llX at (%.0f, %.0f, %.0f)", what, static_cast<unsigned long long>(enemy - GameBase()),
+            static_cast<unsigned long long>(mask), p[0], p[1], p[2]);
+}
+
+void NoteEnemyFlash(Addr enemy, std::uint64_t mask, const float* place, Addr effect, bool hosts, bool onBody = false) {
+    g_flash[g_nextFlash] = {enemy, effect, mask, GetTickCount64(), {place[0], place[1], place[2]}, hosts, onBody};
     g_nextFlash = (g_nextFlash + 1) % kFlashes;
 }
 
 // Friend: was the same flash just made from the other side (hosts: by the host's word)? Each one answers for one only.
-bool TakeSameFlash(Addr enemy, std::uint64_t mask, bool hosts, std::uint64_t within = kSameFlashMs) {
+// onBody: the one asked about is ours and on a body. The very same mask goes first, then one at the same place that was only
+// drawn differently.
+bool TakeSameFlash(Addr enemy, std::uint64_t mask, bool hosts, std::uint64_t within = kSameFlashMs, const float* place = nullptr,
+                   bool onBody = false) {
     const std::uint64_t now = GetTickCount64();
+    Flash* drawn = nullptr;
     for (Flash& f : g_flash) {
-        if (f.enemy != enemy || (mask != kAnyMask && f.mask != mask) || f.hosts != hosts || now - f.at >= within) continue;
-        f.enemy = 0;
-        return true;
+        if (f.enemy != enemy || f.hosts != hosts || now - f.at >= within) continue;
+        if (mask == kAnyMask || f.mask == mask) {
+            f.enemy = 0;
+            return true;
+        }
+        if (!drawn && place && (onBody || f.onBody) && Near(f.place, place) && HalfTheSame(f.mask, mask)) drawn = &f;
     }
-    return false;
+    if (drawn) drawn->enemy = 0;
+    return drawn != nullptr;
 }
 
 void SendEnemyFlashes() {
@@ -196,7 +225,12 @@ Addr __fastcall OnHitFx(Addr group, std::uint64_t mask, const float* pos, std::u
     const Addr from = reinterpret_cast<Addr>(_ReturnAddress()) - GameBase(), enemy = group - kActorEffects;
     const bool flash = g_on && !g_replaying && group && pos && (from == kFlashOnBody || from == kFlashOnGround);
     const bool bound = flash && HostWorldBoundTo(enemy, nullptr) != 0;
-    if (bound && TakeSameFlash(enemy, mask, true)) return 0;
+    const bool onBody = from == kFlashOnBody;
+    if (bound && TakeSameFlash(enemy, mask, true, kSameFlashMs, pos, onBody)) {
+        TellFlash("ours, shown by the host's word already", enemy, mask, pos);
+        return 0;
+    }
+    if (bound) TellFlash(onBody ? "ours on a body" : "ours on the ground", enemy, mask, pos);
     const bool copys = flash && !bound && OnACopy(group);
     if (copys && TakeSameFlash(enemy, kAnyMask, true, kSameHitMs)) return 0;
     const Addr made = g_realHitFx(group, mask, pos, a, b, c);
@@ -205,7 +239,7 @@ Addr __fastcall OnHitFx(Addr group, std::uint64_t mask, const float* pos, std::u
         NoteEnemyFlash(enemy, mask, pos, 0, false);
         return made;
     }
-    if (bound || (flash && HostWorldNetIdOf(enemy, nullptr) != 0)) NoteEnemyFlash(enemy, mask, pos, made, false);
+    if (bound || (flash && HostWorldNetIdOf(enemy, nullptr) != 0)) NoteEnemyFlash(enemy, mask, pos, made, false, onBody);
     __try {
         const Addr exe = GameBase();
         const Addr limitPax = OwnLimitPax();
@@ -313,6 +347,7 @@ void HitFxMirrorInit() {
         LogLine("hit fx mirror: off (KH2COOP_HIT_FX_MIRROR=0)");
         return;
     }
+    g_tell = SettingInt("KH2COOP_HIT_FX_LOG", 0) != 0;
     g_on = InstallHookAlways(kHitFx, kHitFxBytes, sizeof(kHitFxBytes), reinterpret_cast<void*>(&OnHitFx),
                              reinterpret_cast<void**>(&g_realHitFx),
                              "hit fx mirror: our Limits' hit bursts shown in the other games");
@@ -348,7 +383,11 @@ void HitFxMirrorOnPacket(const char* buf, int n) {
 
 void HitFxMirrorEnemyFlash(std::uintptr_t enemy, std::uint64_t mask, const float place[3], const float turn[2]) {
     if (!g_on || !g_realHitFx) return;
-    if (TakeSameFlash(enemy, mask, false)) return;
+    if (TakeSameFlash(enemy, mask, false, kSameFlashMs, place)) {
+        TellFlash("the host's, shown by ours already", enemy, mask, place);
+        return;
+    }
+    TellFlash("the host's", enemy, mask, place);
     const float at[4] = {place[0], place[1], place[2], 1.0f};
     g_replaying = true;
     const Addr made = g_realHitFx(enemy + kActorEffects, mask, at, 1, 1, 10000);

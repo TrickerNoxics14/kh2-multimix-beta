@@ -17,6 +17,7 @@ bool KnockDownIsLying();                      // true while our Sora is down and
 bool KnockDownTinkerBellComes();              // true while our Sora is dead and Peter Pan's Tinker Bell brings it back (sent as getting up)
 // Intercepts HP loss on any actor; returns true when handled here (for our Sora: the hit drops it while down, or a lethal hit leaves it at 1 HP).
 bool KnockDownInterceptDamage(std::uintptr_t actor, int delta, int react, int* hpOut);
+bool KnockDownIgnoresHits();  // our Sora is down, getting up or just up: a hit takes nothing, and so gives nothing
 bool KnockDownFallNow();  // our Sora goes down without a hit (riku_hold.cpp); false: nobody is left standing
 // Intercepts HP gain on our Sora while down. A Cure or an item (`revives`) raises it at once with the heal (at
 // least max/4). Other sources (HP orbs, etc.) are discarded. Returns true when handled here, leaving HP unchanged.

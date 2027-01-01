@@ -43,6 +43,8 @@ inline bool AnotherSave(const std::uint8_t* before, const std::uint8_t* now, uns
     }
     return had > 1 && !has;
 }
+// The save's play time runs 60 a second. Back, or ahead by more than a minute, from one frame to the next: another save's.
+constexpr bool AnotherSavesTime(std::uint32_t before, std::uint32_t now) { return now - before > 60 * 60; }
 
 // The terms of Calm() that are false (0 = calm).
 inline std::uint32_t WaitMask(bool saveLoaded, bool roomReady, bool playerPresent, std::uint8_t menuByte, std::uint32_t frozenGroups,

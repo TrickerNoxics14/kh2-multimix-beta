@@ -110,9 +110,13 @@ inline NoBind NoBindAction(const EntityNetId& host, bool haveSpawnRecord, bool h
 // random places: ours are parked out of sight, the host's are built).
 constexpr std::uint32_t kOwnCopyWait = 30;   // frames
 constexpr std::uint32_t kKnownKindWait = 2;  // frames: a free one of ours is still tied first
+// The Lingering Will's arrow flies for less than kOwnCopyWait, and our own one never takes its place: the first two of a
+// session were gone again before they were built.
+constexpr std::uint32_t kWillShot = 0x9FD;
 class MadeKinds {
 public:
     std::uint32_t WaitFrames(std::uint32_t objectId) const {
+        if (objectId == kWillShot) return kKnownKindWait;
         for (const Kind& k : kinds_)
             if (k.objectId == objectId && objectId) return !k.ownTied && k.built >= 2 ? kKnownKindWait : kOwnCopyWait;
         return kOwnCopyWait;

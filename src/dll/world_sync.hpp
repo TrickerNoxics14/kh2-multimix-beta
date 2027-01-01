@@ -39,6 +39,8 @@ std::uintptr_t HostWorldHostActor(std::uint16_t netId, std::uint16_t instance);
 bool HostWorldRuns(std::uintptr_t actor);
 std::uint16_t HostWorldSpawnSerial(std::uintptr_t actor);  // the serial of the spawn record it came from (0 = none)
 bool HostWorldBlocksMotion(std::uintptr_t actor, int motion);   // motion hook: true = only our own motion changes are applied
+// Friend: a hit on our own Sora that our game sees now only shows; the host's game sends the one that counts.
+bool HostWorldSendsOurHits(std::uintptr_t actor);
 bool HostWorldBlocksDamage(std::uintptr_t actor, int damage, int react);  // stat hook: true = ignore the local HP loss (the host owns HP)
 // Friend: a hit on `enemy` that takes no HP but counts (land_rules::TouchCounts): the host makes it land too.
 struct HitDetails;

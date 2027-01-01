@@ -956,6 +956,8 @@ bool KnockDownBlocksMotion(std::uintptr_t actor) {
     return !rt.formExitWanted && !rt.formExitPending;
 }
 
+bool KnockDownIgnoresHits() { return rt.enabled && (rt.stage != Stage::Standing || rt.clock < rt.graceEnd); }
+
 bool KnockDownInterceptDamage(std::uintptr_t actor, int delta, int react, int* hpOut) {
     if (!rt.enabled || delta >= 0 || actor == 0 || actor != PlayerActor()) return false;
     const int hp = static_cast<int>(CurrentHp());

@@ -92,7 +92,16 @@ Remove: double-click Uninstall.cmd. The game is put back as it was. Your co-op s
 
 """
 
-COMMON = """New in Beta 3.3
+COMMON = """New in Beta 3.4
+---------------
+- The shared bag: items and magic stay, also when the save a friend's game suddenly loads looks much like yours.
+- Players 2 and 3 get Drive points and MP for every hit that takes their HP.
+- After a Gummi mission the World Map shows everybody's ship again.
+- Lingering Will: players 2 and 3 see all of his arrows.
+- The flash of an enemy's hit no longer shows twice.
+- Drive gauge: with every bar full, the small bar under MAX is full too.
+
+New in Beta 3.3
 ---------------
 - Pressing Start could close the game while Donald and Goofy were with you. Fixed.
 
